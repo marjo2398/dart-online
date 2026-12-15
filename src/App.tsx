@@ -1,5 +1,7 @@
+import { Activity, ChevronLeft, ChevronRight, Globe, Monitor, Smartphone } from 'lucide-react';
+import { Brand, RouteHint } from './components/Brand';
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, History, LoaderCircle, Play, Plus, RotateCcw, Target, Trash2, Users, Settings2, Link as LinkIcon } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, LoaderCircle, Play, Plus, RotateCcw, Target, Trash2, Settings2 } from 'lucide-react';
 import { api, messageFrom } from './api';
 import { originLabel } from './presentation';
 import DartGame from './components/DartGame';
@@ -11,13 +13,7 @@ import { phaseNames } from './components/MatchManagement';
 import WriteStatus, { useWriteState } from './components/WriteStatus';
 import type { DashboardData, GameSnapshot, GameSummary } from './types';
 
-type Page = 'home' | 'setup' | 'games' | 'profiles' | 'connections' | 'settings';
-const pages: { id: Page; label: string; icon: typeof Target }[] = [
-  { id: 'home', label: 'Start', icon: Target }, { id: 'setup', label: 'Nowa gra', icon: Plus },
-  { id: 'games', label: 'Wznów i historia', icon: History }, { id: 'profiles', label: 'Gracze i statystyki', icon: Users },
-  { id: 'connections', label: 'Połączenia', icon: LinkIcon },
-  { id: 'settings', label: 'Ustawienia aplikacji', icon: Settings2 },
-];
+type Page = 'stats' | 'home' | 'setup' | 'games' | 'profiles' | 'connections' | 'settings';
 function GameCard({ game, busy, onResume, onDelete }: { game: GameSummary; busy: boolean; onResume: (id: number) => Promise<void>; onDelete: (id: number) => Promise<void> }) {
   return <article className="game-card">
     <div className="game-card-score"><div><strong>{game.player1.name}</strong><span>{game.player1.remaining}</span></div>
@@ -29,6 +25,9 @@ function GameCard({ game, busy, onResume, onDelete }: { game: GameSummary; busy:
   </article>;
 }
 export default function App() {
+  const [start,setStart] = useState(501);
+  const [tv,setTv] = useState(false);
+  const [preview,setPreview] = useState<GameSnapshot|null>(null);
   const [booting, setBooting] = useState(true);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [currentGame, setCurrentGame] = useState<GameSnapshot | null>(null);
@@ -61,6 +60,7 @@ export default function App() {
     try {
       const session = await api.session();
       if (session.access !== 'public') throw new Error('Serwer wymaga aktualizacji obsługi publicznego WWW.');
+      if (generation !== bootRef.current) return;
       const data = await api.dashboard();
       if (generation !== bootRef.current) return;
       setDashboard(data);
@@ -75,30 +75,98 @@ export default function App() {
     return () => { bootRef.current++; navigationRef.current++; window.removeEventListener('hashchange',navigateHash); };
   }, []);
   const openSnapshot = (snapshot: GameSnapshot) => { navigationRef.current++; window.history.replaceState(null, '', `#game=${snapshot.game.id}`); setCurrentGame(snapshot); };
-  const openGame = (id: number) => locked(async () => openSnapshot(await api.game(id)));
+  const openGame = (id: number, asTv=false) => locked(async () => {
+    const snapshot = await api.game(id);
+    setTv(asTv);
+    openSnapshot(snapshot);
+  });
   const deleteGame = (id: number) => {
     if (!window.confirm('Usunąć pusty mecz? Historia zapisanych wizyt jest chroniona.')) return Promise.resolve();
     return locked(async () => { const game = await api.game(id); await api.deleteGame(id, game.game.revision); await refreshDashboard(); });
   };
   const navigate = (next: Page) => { setPage(next); setError(null); void locked(refreshDashboard); };
-  const exitGame = async () => { navigationRef.current++; await refreshDashboard(); window.history.replaceState(null, '', window.location.pathname + window.location.search); setCurrentGame(null); setPage('games'); };
-  if (booting) return <main className="center-screen"><LoaderCircle className="spinner" aria-hidden="true" /><p>Łączenie z Dart Lens…</p></main>;
-  if (currentGame) return <DartGame key={currentGame.game.id} initialSnapshot={currentGame} onRematch={openSnapshot} onExit={exitGame} />;
+  const exitGame = async () => { setTv(false); navigationRef.current++; await refreshDashboard(); window.history.replaceState(null, '', window.location.pathname + window.location.search); setCurrentGame(null); setPage('games'); };
+  const resume = dashboard?.active_games[0];
+  useEffect(() => {
+    if (page !== 'home' || !resume || currentGame) return;
+    let live = true;
+    let controller: AbortController | undefined;
+    setPreview(null);
+    const update = () => {
+      controller?.abort();
+      if (document.hidden) return;
+      controller = new AbortController();
+      const { signal } = controller;
+      api.game(resume.id, signal).then(game => {
+        if (!live || signal.aborted) return;
+        if (game.game.status==='finished') return refreshDashboard();
+        setPreview(game);
+      }).catch(() => { if (live && !signal.aborted) setPreview(null); });
+    };
+    update();
+    document.addEventListener('visibilitychange',update);
+    return () => { live = false; controller?.abort(); document.removeEventListener('visibilitychange',update); };
+  }, [page, resume, currentGame]);
+  if (booting) return <main className="center-screen"><LoaderCircle className="spinner" aria-hidden="true" /><p>Łączenie z PASZE DARTS…</p></main>;
+  if (currentGame) return <DartGame initialTv={tv} key={currentGame.game.id} initialSnapshot={currentGame} onRematch={openSnapshot} onExit={exitGame} />;
   const errorNotice = error && <div className="error-notice" role="alert"><AlertTriangle aria-hidden="true" /><span>{error}</span><button onClick={() => setError(null)} aria-label="Zamknij komunikat">×</button></div>;
-  if (!dashboard) return <main className="center-screen"><Target /><h1>Dart Lens</h1>{errorNotice}<button className="button button-primary" onClick={() => void boot()}>Połącz ponownie</button></main>;
+  if (!dashboard) return <main className="center-screen"><Target /><h1>PASZE DARTS</h1>{errorNotice}<button className="button button-primary" onClick={() => void boot()}>Połącz ponownie</button></main>;
   const writesBlocked = busy || writeState === 'unknown' || writeState === 'pending';
-  const resume = dashboard.active_games[0];
-  return <main className="app-shell">
-    <header className="topbar"><div className="brand-lockup"><div className="brand-mark small"><Target aria-hidden="true" /></div><div><strong>Dart Lens</strong><span>Wspólna gra · publiczny panel</span></div></div><span className="public-badge">Bez logowania</span></header>
-    <nav className="app-nav" aria-label="Nawigacja aplikacji">{pages.map(({ id, label, icon: Icon }) => <button key={id} className={`button ${page === id ? 'button-selected' : 'button-ghost'}`} aria-current={page === id ? 'page' : undefined} disabled={busy} onClick={() => navigate(id)}><Icon aria-hidden="true" />{label}</button>)}</nav>
-    <div className="dashboard-layout">{errorNotice}<WriteStatus onRecovered={refreshDashboard} onAuthError={e => setError(messageFrom(e))} />
-      {page === 'home' && <>
-        <section className="home-intro"><p className="eyebrow">Gotowi przy tarczy?</p><h1>Zagrajmy.</h1><p>Wybierz zawodników i rozpocznij mecz. Wynik, historia i profile są wspólne dla wszystkich korzystających z panelu.</p><button className="button button-primary button-large" onClick={() => navigate('setup')}><Plus aria-hidden="true" />Nowa gra</button></section>
-        {resume && <section className="panel resume-panel"><div><p className="eyebrow">Wróć do gry</p><h2>{resume.player1.name} — {resume.player2.name}</h2><p>{phaseNames[resume.operation_state]} · leg {resume.current_leg}</p></div><button className="button button-primary" disabled={busy} onClick={() => void openGame(resume.id)}><Play aria-hidden="true" />Wznów</button></section>}
-        <div className="home-tiles">{pages.slice(2).map(({ id, label, icon: Icon }) => <button className="panel home-tile" key={id} onClick={() => navigate(id)}><Icon aria-hidden="true" /><strong>{label}</strong><span>{id === 'games' ? `${dashboard.active_games.length} aktywnych meczów` : id === 'profiles' ? `${dashboard.players.length} aktywnych profili` : id==='settings'?'Preferencje tej przeglądarki':'APK, kody i urządzenia'}</span></button>)}</div>
-        <p className="muted">APK może prowadzić grę offline. W WWW widoczne są mecze serwera oraz jawnie zsynchronizowane dane telefonu.</p>
+  const choices = [301,501,701];
+  const offset = choices.indexOf(start);
+  const shift = (delta:number) => setStart(choices[(choices.indexOf(start)+delta+3)%3]);
+  const home = page==='home';
+  const labels = {home:'Start', games:'Mecze', profiles:'Gracze', stats:'Statystyki', connections:'Połączenia'};
+  const live = preview?.game.id===resume?.id && preview?.game.status==='active' ? preview : null;
+  const game = live?.game ?? resume;
+  return <main className="app-shell pd-app">
+    <header className="pd-header">
+      <Brand/>
+      <nav aria-label="Nawigacja aplikacji">
+        {Object.entries(labels).map(([id,label])=><button key={id} disabled={busy} aria-current={page===id?'page':undefined} onClick={()=>navigate(id as Page)}>{label}</button>)}
+      </nav>
+      <span className="pd-online">{error?'Sprawdź połączenie':'Online'}</span>
+      <button aria-label="Ustawienia aplikacji" onClick={()=>navigate('settings')}><Settings2/></button>
+    </header>
+    <div className={home?'pd-home':'dashboard-layout'}>{errorNotice}<WriteStatus compact={home} onRecovered={refreshDashboard} onAuthError={e => setError(messageFrom(e))} />
+      {home && <>
+        <section className="pd-hero">
+          <div className="pd-picker">
+            <h1>Punkty startowe</h1>
+            <div className="pd-options">
+              <button aria-label="Poprzedni format" onClick={()=>shift(-1)}><ChevronLeft/></button>
+              {[choices[(offset+2)%3],start,choices[(offset+1)%3]].map(n=><button key={n} aria-pressed={start===n} onClick={()=>setStart(n)}>{n}</button>)}
+              <button aria-label="Następny format" onClick={()=>shift(1)}><ChevronRight/></button>
+            </div>
+            <button className="pd-rules" onClick={()=>navigate('setup')}>Double out · Do 2 wygranych legów <Settings2/></button>
+            <button className="pd-go" onClick={()=>navigate('setup')}>Wybierz graczy <span>→</span></button>
+          </div>
+        </section>
+        <section className="pd-current">
+          <div className="pd-between"><h2>Aktywny mecz</h2><button onClick={()=>navigate('games')}>Zobacz wszystkie →</button></div>
+          {game && resume ? <article>
+            <div className="pd-between"><b>{game.starting_score} · Leg {game.current_leg}</b><span><Activity/>{game.operation_state==='playing'?'W grze':phaseNames[game.operation_state]}</span></div>
+            <div className="pd-row"><span/>{game.config.match.unit==='sets'?'Sety':'Legi'}<span>Pozostało</span></div>
+            {(live?.players ?? [resume.player1,resume.player2]).map(p=>{
+              const active=game.operation_state==='playing'&&p.id===game.current_player_id;
+              return <div key={p.id} className={'pd-row pd-player'+(active?' on':'')}>
+                <div><strong>{p.name}</strong>
+                  {active && live && p.remaining<=170 && live.profile_preferences?.[p.id]?.hints_enabled!==false && <RouteHint key={live.game.revision} snapshot={live}/>}
+                </div>
+                <b>{game.config.match.unit==='sets'?p.sets:p.legs}</b><b>{p.remaining}</b>
+              </div>;
+            })}
+            <button className="pd-resume" disabled={writesBlocked} onClick={()=>openGame(game.id)}><Play/>Wznów mecz</button>
+          </article> : <p className="muted">Brak aktywnych meczów. Wybierz graczy, by rozpocząć.</p>}
+        </section>
+        <footer className="pd-footer"><span><Globe/>Panel publiczny · Bez logowania</span>
+          {game && <button onClick={()=>openGame(game.id,true)} disabled={busy}><Monitor/>Tryb TV</button>}
+          <button onClick={()=>navigate('connections')}><Smartphone/>Połącz telefon</button>
+        </footer>
       </>}
-      {page === 'setup' && <><button className="button button-ghost back-link" onClick={() => navigate('home')}><ArrowLeft />Start</button>{dashboard.players.length < 2 && <section className="panel"><p>Do nowej gry potrzebujesz dwóch aktywnych profili.</p><button className="button button-primary" onClick={() => navigate('profiles')}>Dodaj graczy</button></section>}<GameSetup players={dashboard.players} templates={dashboard.templates} busy={writesBlocked} run={locked} onCreated={openSnapshot} refresh={refreshDashboard} /></>}
+      {page==='stats' && <Profiles view="stats" refreshDashboard={refreshDashboard} onOpenGame={openGame}/>}
+      {page!=='setup'&&!home&&<button className="button button-primary pd-new" onClick={()=>navigate('setup')}><Plus/>Nowa gra</button>}
+      {page === 'setup' && <><button className="button button-ghost back-link" onClick={() => navigate('home')}><ArrowLeft />Start</button>{dashboard.players.length < 2 && <section className="panel"><p>Do nowej gry potrzebujesz dwóch aktywnych profili.</p><button className="button button-primary" onClick={() => navigate('profiles')}>Dodaj graczy</button></section>}<GameSetup start={start} players={dashboard.players} templates={dashboard.templates} busy={writesBlocked} run={locked} onCreated={openSnapshot} refresh={refreshDashboard} /></>}
       {page === 'games' && <><section className="panel"><div className="section-heading"><h2>Wznów grę</h2><span className="counter">{dashboard.active_games.length}</span></div>{dashboard.active_games.length ? <div className="game-list">{dashboard.active_games.map(game => <GameCard key={game.id} game={game} busy={writesBlocked} onResume={openGame} onDelete={deleteGame} />)}</div> : <p className="muted">Brak aktywnych meczów. Zakończone znajdziesz w historii poniżej.</p>}</section><Profiles view="history" refreshDashboard={refreshDashboard} onOpenGame={openGame} /></>}
       {page === 'profiles' && <Profiles initialSelected={profile} refreshDashboard={refreshDashboard} onOpenGame={openGame} />}
       {page === 'settings' && <AppSettings/>}

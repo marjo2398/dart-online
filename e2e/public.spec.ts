@@ -1,0 +1,186 @@
+import { test as base, expect, type Page } from '@playwright/test';
+import { cpSync } from 'node:fs';
+import { join } from 'node:path';
+import { publicFixture } from '../backendtests/public-fixture.mjs';
+
+// Each test uses a new local SQLite database and the real PHP API.
+const test = base.extend<{ localUrl: string }>({
+  localUrl: async ({}, use) => {
+    const fixture = await publicFixture();
+    try {
+      for (const name of ['index.html', 'assets']) {
+        cpSync(join(fixture.repo, 'dist', name), join(fixture.scratch, 'dart', name), { recursive: true });
+      }
+      await use(`http://127.0.0.1:${fixture.ports[0]}/dart/`);
+    } finally {
+      fixture.close();
+    }
+  },
+});
+
+test('public start and navigation without login', async ({ page, localUrl }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(localUrl);
+  await expect(page.getByRole('heading', { name: 'Punkty startowe' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('home.png'), fullPage: true });
+  const nav = page.getByRole('navigation', { name: 'Nawigacja aplikacji' });
+  await nav.getByRole('button', { name: 'Mecze' }).click();
+  await expect(page.getByRole('heading', { name: 'Wznów grę' })).toBeVisible();
+  await nav.getByRole('button', { name: 'Połączenia', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Połączenia z APK' })).toBeVisible();
+  expect(errors).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('create profiles and start a game through the real API', async ({ page, localUrl },info) => {
+  await page.goto(localUrl);
+  const nav = page.getByRole('navigation', { name: 'Nawigacja aplikacji' });
+  await nav.getByRole('button', { name: 'Gracze' }).click();
+  for (const name of ['Alicja E2E', 'Bartosz E2E']) {
+    await page.getByLabel('Nowy zawodnik', { exact: true }).fill(name);
+    await page.getByRole('button', { name: 'Dodaj profil', exact: true }).click();
+    await expect(page.getByLabel('Nazwa wyświetlana', { exact: true })).toHaveValue(name);
+  }
+  await nav.getByRole('button', {name:'Start'}).click();
+  await page.getByRole('button',{name:'301',exact:true}).click();
+  await page.getByRole('button',{name:'Wybierz graczy'}).click();
+  const response = page.waitForResponse(r => r.url().includes('action=game-create') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Rozpocznij mecz', exact: true }).click();
+  const created = await response;
+  expect(created.status()).toBe(200);
+  const body = await created.json();
+  expect(body.data.players.map((player: { name: string }) => player.name)).toEqual(['Alicja E2E', 'Bartosz E2E']);
+  await expect(page.getByRole('region', { name: 'Wyniki obu zawodników' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rozpocznij mecz', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(body.data.game.starting_score).toBe(301);
+  await page.evaluate(()=>document.fonts.ready);
+  await page.screenshot({path:info.outputPath('match.png'),fullPage:true});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const preset = page.getByRole('button', { name: '60', exact: true });
+  await preset.focus();
+  await preset.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Wynik wizyty' })).toHaveValue('60');
+  await page.getByRole('button', { name: 'Usuń ostatnią cyfrę' }).press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Wynik wizyty' })).toHaveValue('6');
+  await page.locator('.numeric-pad').getByRole('button', { name: '0', exact: true }).press('Enter');
+  await page.getByRole('button',{name:'Zatwierdź wynik'}).click();
+  await expect(page.getByText('241',{exact:true})).toBeVisible();
+  for(const [score,left] of [[100,201],[117,124],[115,86]]){
+    for(const digit of String(score)) await page.locator('.numeric-pad').getByRole('button',{name:digit,exact:true}).click();
+    await expect(page.getByRole('textbox',{name:'Wynik wizyty'})).toHaveValue(String(score));
+    await page.getByRole('button',{name:'Zatwierdź wynik'}).click();
+    await expect(page.getByText(String(left),{exact:true})).toBeVisible();
+  }
+  await expect(page.locator('.pd-route')).toBeVisible();
+  await page.screenshot({path:info.outputPath('finish.png'),fullPage:true});
+  await page.getByRole('button',{name:'Tryb TV'}).click();
+  await expect(page.getByRole('button',{name:'Zatwierdź wynik'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Wróć do gry'}).click();
+  await page.getByRole('button',{name:'Powrót do menu'}).click();
+  await nav.getByRole('button',{name:'Start'}).click();
+  await expect(page.getByText('124',{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath('start.png'),fullPage:true});
+  await page.getByRole('button',{name:'Wznów mecz'}).click();
+  await expect(page.getByText('124',{exact:true})).toBeVisible();
+});
+
+test('browser preferences survive a reload', async ({ page, localUrl }) => {
+  await page.goto(localUrl);
+  const settings = () => page.getByRole('button', { name: 'Ustawienia aplikacji' }).click();
+  await settings();
+  await page.getByRole('combobox', { name: 'Domyślne wpisywanie', exact: true }).selectOption('remaining');
+  await page.reload();
+  await settings();
+  await expect(page.getByRole('combobox', { name: 'Domyślne wpisywanie', exact: true })).toHaveValue('remaining');
+});
+
+async function createMatch(page: Page, localUrl: string) {
+  const request = page.request;
+  const endpoint = (action: string) => localUrl + 'api/index.php?action=' + action;
+  const session = await (await request.get(endpoint('public-session'))).json();
+  const post = async (action: string, values: object) => {
+    const response = await request.post(endpoint(action), {
+      headers: { 'X-CSRF-Token': session.data.csrf_token, 'X-Dart-Client': 'public-web',
+        'X-Dart-Formats': '1', 'X-Dart-Operations': '2' },
+      data: { ...values, command_id: crypto.randomUUID(), expected_revision: 0 },
+    });
+    expect(response.status()).toBe(200);
+    return (await response.json()).data;
+  };
+  const first = await post('player-create', { name: 'Alicja' });
+  const second = await post('player-create', { name: 'Bartosz' });
+  const match = await post('game-create', { player1_id: first.id, player2_id: second.id, starting_score: 301, legs_to_win: 1 });
+  return { match, first, post };
+}
+
+test('stopping voice input discards a late result without changing the score', async ({ page, localUrl }) => {
+  const { match } = await createMatch(page, localUrl);
+  await page.addInitScript(() => {
+    class MockRecognition {
+      onresult?: (event: object) => void;
+      start() {}
+      stop() { this.onresult?.({ results: [[{ transcript: 'wynik 60' }]] }); }
+    }
+    Object.assign(window, { SpeechRecognition: MockRecognition });
+  });
+  const writes: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().includes('action=visit-create')) writes.push(request.url());
+  });
+  await page.goto(localUrl + '#game=' + match.game.id);
+  await page.getByRole('button', { name: 'Działania' }).click();
+  await page.getByRole('button', { name: 'Ustawienia', exact: true }).click();
+  await page.getByRole('button', { name: 'Komendy głosowe' }).click();
+  await page.getByRole('button', { name: 'Zatrzymaj nasłuch' }).click();
+  await page.getByRole('button', { name: 'Wróć do meczu' }).click();
+  await expect(page.getByRole('textbox', { name: 'Wynik wizyty' })).toHaveValue('');
+  expect(writes).toEqual([]);
+});
+
+test('unchanged, offline and resumed game requires a fresh read before scoring', async ({ page, localUrl }) => {
+  const { match, first, post } = await createMatch(page, localUrl);
+  const isGame = (url: string) => new URL(url).searchParams.get('action') === 'game';
+  const unchanged = page.waitForResponse(r => isGame(r.url()) && r.status() === 304);
+  await page.goto(localUrl + '#game=' + match.game.id);
+  expect((await unchanged).request().headers()['if-none-match']).toBeTruthy();
+  const input = page.getByRole('textbox', { name: 'Wynik wizyty' });
+  await expect(input).toBeEnabled();
+  await page.getByRole('button', { name: '60', exact: true }).click();
+  await page.route(url => isGame(url.href), route => route.abort('internetdisconnected'));
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('dart-refresh')));
+  await refresh();
+  await expect(input).toBeDisabled();
+  await expect(page.getByText(/Brak połączenia — wynik/)).toBeVisible();
+  await post('visit-create', { game_id: match.game.id, player_id: first.id, score: 100, darts_used: 3, double_confirmed: false });
+  await page.unrouteAll();
+  await refresh();
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue('');
+  await expect(page.getByText('201', { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Mecz zmienił się');
+});
+
+test('paging history leaves the statistics for the selected filters intact', async ({ page, localUrl }) => {
+  let summaries = 0;
+  let pages = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).searchParams.get('action') === 'analysis') summaries++;
+  });
+  await page.route(url => url.searchParams.get('action') === 'history-search', async route => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    pages++;
+    await route.fulfill({ json: { ok: true, data: { items: [], next_cursor: cursor ? null : 'test-page' } } });
+  });
+  await page.goto(localUrl);
+  await page.getByRole('navigation').getByRole('button', { name: 'Mecze' }).click();
+  await expect(page.getByText('Strona 1', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Następna strona' }).click();
+  await expect(page.getByText('Strona 2', { exact: true })).toBeVisible();
+  expect(pages).toBe(2);
+  expect(summaries).toBe(1);
+  await page.getByRole('button', { name: 'Odśwież od początku' }).click();
+  await expect(page.getByText('Strona 1', { exact: true })).toBeVisible();
+  await expect.poll(() => summaries).toBe(2);
+});

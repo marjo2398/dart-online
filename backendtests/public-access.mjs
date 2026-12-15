@@ -16,9 +16,21 @@ try {
   const a=ok(await command('player-create',{name:'Public Ala'})),b=ok(await command('player-create',{name:'Public Bartek'}));
   const cfg={version:1,scoring:{start:40,in:'straight',out:'double'},match:{unit:'legs',target:1},legs_per_set:3,deciding:{win_by_two:false,extra_pairs:null},final_set:null,starters:{method:'fixed',player:1,leg_rotation:'alternate',set_rotation:'alternate',decider:'rotation'}};
   let g=ok(await command('game-create',{player1_id:a.id,player2_id:b.id,config:cfg}));const id=g.game.id;
+  const initialGame = await f.request('game', undefined, web, {id});
+  const etag = initialGame.headers.get('etag');
+  assert.match(etag, /^W\/"[a-f0-9]{64}"$/);
+  const conditional = {headers: {'If-None-Match': etag}};
+  const unchanged = await f.request('game', undefined, web, {id}, conditional);
+  assert.equal(unchanged.status, 304);
+  assert.equal(unchanged.headers.get('etag'), etag);
+  assert.equal(unchanged.text, '');
+  assert.match(unchanged.headers.get('cache-control'), /no-store/);
+  console.log('Game body bytes, full / unchanged:', Buffer.byteLength(JSON.stringify({ok:true,data:initialGame.data})), '/', Buffer.byteLength(unchanged.text));
   const visit={game_id:id,player_id:a.id,score:20,darts_used:3,double_confirmed:false,...meta(g.game.revision)};
   g=ok(await f.request('visit-create',visit,web));assert.equal(g.players[0].remaining,20);
   assert.deepEqual(ok(await f.request('visit-create',visit,web)),g);
+  assert.equal(ok(await f.request('game', undefined, web, {id}, conditional)).game.revision, g.game.revision);
+  pass('conditional GET returns no body for unchanged state and new data after a score');
   deny(await f.request('visit-create',{...visit,score:10},web),409,'command-payload-conflict');
   const tab={...web};deny(await command('dart-create',{game_id:id,player_id:a.id,field:'S1'},0,tab),409,'revision-conflict');
   deny(await command('visit-create',{game_id:id,player_id:b.id,score:179,darts_used:3,double_confirmed:false},g.game.revision),422);
@@ -58,6 +70,20 @@ try {
   let cg=ok(await command('game-create',{player1_id:a.id,player2_id:b.id,config:{...cfg,scoring:{...cfg.scoring,start:301},match:{unit:'legs',target:2}}}));
   async function pair(role){const grant=ok(await command('device-code-create',{role,game_id:cg.game.id,expires_hours:1}));return ok(await f.request('device-join',{code:grant.code,device_name:'Test '+role,join_id:randomUUID()},{}));}
   const camera=await pair('camera'),viewer=await pair('viewer');
+  const assigned = await f.request('dashboard', undefined, viewer);
+  assert.deepEqual(ok(assigned).active_games.map(row => row.id), [cg.game.id]);
+  assert.deepEqual(assigned.data.history, []);
+  assert.equal((await f.request('dashboard', undefined, viewer, {}, {
+    headers: {'If-None-Match': assigned.headers.get('etag')},
+  })).status, 304);
+  const scoped = await f.request('game', undefined, camera, {id:cg.game.id});
+  const scopedTag = {headers: {'If-None-Match': scoped.headers.get('etag')}};
+  deny(await f.request('game', undefined, camera, {id}, scopedTag), 403);
+  const anotherViewer = await pair('viewer');
+  const withViewer = await f.request('game', undefined, camera, {id:cg.game.id}, scopedTag);
+  assert.equal(ok(withViewer).game.revision, ok(scoped).game.revision);
+  assert(withViewer.data.devices.some(d => d.id === anotherViewer.device.id));
+  pass('assigned dashboard, access scope and changes without a new game revision');
   deny(await command('dart-create',{game_id:cg.game.id,player_id:a.id,field:'S20'},cg.game.revision,viewer),403);
   deny(await command('dart-create',{game_id:cg.game.id,player_id:a.id,field:'S20'},cg.game.revision,camera),403);
   deny(await f.request('profiles',undefined,viewer),403);deny(await f.request('analysis-export',undefined,camera,{format:'json'}),403);
@@ -65,7 +91,7 @@ try {
   const obs={game_id:cg.game.id,observation_id:randomUUID(),...cg.game.context,field:'S20'};delete obs.revision;
   await command('observation-create',obs,cg.game.revision,camera);assert.equal((await read(cg.game.id)).players[0].remaining,301);
   cg=ok(await command('observation-review',{game_id:cg.game.id,observation_id:obs.observation_id,decision:'accept',field:'S19'},cg.game.revision));assert.equal(cg.players[0].remaining,282);
-  await command('device-revoke',{device_id:camera.device.id});deny(await f.request('game',undefined,camera,{id:cg.game.id}),401);
+  await command('device-revoke',{device_id:camera.device.id});deny(await f.request('game',undefined,camera,{id:cg.game.id},scopedTag),401);
   pass('public device codes, viewer/camera scopes, proposal never scores, human correction wins, revocation retained');
   const native=ok(await f.request('app-authorize',{password:f.password,device_name:'Current APK contract',join_id:randomUUID()},{}));
   const config={...cfg,scoring:{...cfg.scoring,start:301},match:{unit:'legs',target:2}};

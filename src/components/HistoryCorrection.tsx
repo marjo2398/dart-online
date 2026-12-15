@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, messageFrom } from '../api';
-import type { CorrectionPreview, GameSnapshot, HistoryChange } from '../types';
+import type { CorrectionPreview, Dart, GameSnapshot, HistoryChange, Visit } from '../types';
 import { FieldSelect } from './DartControls';
 import { phaseNames } from './MatchManagement';
 
@@ -12,7 +12,25 @@ export default function HistoryCorrection({ snapshot, disabled, run }: { snapsho
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const locked = disabled || busy || snapshot.game.confirmed_at !== null || snapshot.game.decision !== null || !snapshot.permissions.includes('history');
   useEffect(() => { if (preview && preview.revision !== snapshot.game.revision) { setPreview(null); setError('Mecz zmienił się. Podgląd unieważniony — przygotuj go ponownie.'); } }, [snapshot.game.revision, preview]);
-  const choices = snapshot.visits.flatMap(v => v.mode === 'aggregate' ? [{ key: `visit:${v.id}`, label: `Wizyta ${v.visit_no}, leg ${v.leg_no} · ${snapshot.players.find(p => p.id === v.player_id)?.name}: suma ${v.declared_score}, ${v.darts_used} lotki`, visit: v, dart: null }] : snapshot.darts.filter(d => d.visit_id === v.id).map(d => ({ key: `dart:${d.id}`, label: `Wizyta ${v.visit_no}, leg ${v.leg_no} · ${snapshot.players.find(p => p.id === v.player_id)?.name}: lotka ${d.dart_no}, ${d.field}`, visit: v, dart: d })));
+  const choices = useMemo(() => {
+    const byVisit = new Map<number, Dart[]>();
+    for (const dart of snapshot.darts) {
+      const group = byVisit.get(dart.visit_id);
+      if (group) group.push(dart);
+      else byVisit.set(dart.visit_id, [dart]);
+    }
+    type Choice = { key: string; label: string; visit: Visit; dart: Dart | null };
+    return snapshot.visits.flatMap<Choice>(visit => {
+      const name = snapshot.players.find(p => p.id === visit.player_id)?.name;
+      const prefix = `Wizyta ${visit.visit_no}, leg ${visit.leg_no} · ${name}`;
+      if (visit.mode === 'aggregate') return [{
+        key: `visit:${visit.id}`, label: `${prefix}: suma ${visit.declared_score}, ${visit.darts_used} lotki`, visit, dart: null,
+      }];
+      return (byVisit.get(visit.id) ?? []).map(dart => ({
+        key: `dart:${dart.id}`, label: `${prefix}: lotka ${dart.dart_no}, ${dart.field}`, visit, dart,
+      }));
+    });
+  }, [snapshot]);
   const selected = choices.find(c => c.key === target);
   const choose = (key: string) => {
     const c = choices.find(c => c.key === key); setTarget(key); setPreview(null); setWithdraw(false); setError('');

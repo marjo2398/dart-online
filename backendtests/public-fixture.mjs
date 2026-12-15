@@ -1,4 +1,5 @@
-import { mkdtempSync, mkdirSync, cpSync, writeFileSync } from 'node:fs';
+import { copyPublicApi } from '../tools/public-api.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +13,7 @@ export async function publicFixture() {
   const scratch=mkdtempSync(join(tmpdir(),'dart-public-'));
   const apiDir=join(scratch,'dart/api');const sessions=join(scratch,'sessions');
   mkdirSync(apiDir,{recursive:true});mkdirSync(sessions);
-  cpSync(join(repo,'public/api'),apiDir,{recursive:true,filter:p=>!/config\.local\.php$|data[\\/](?!\.htaccess$|\.gitkeep$).+/.test(p)});
+  copyPublicApi(repo, apiDir);
   const password=randomUUID();
   const hash=execFileSync(php,['-r','echo password_hash($argv[1],PASSWORD_DEFAULT);',password],{encoding:'utf8'});
   writeFileSync(join(apiDir,'config.local.php'),`<?php return ['password_hash'=>'${hash}','secure_cookie'=>false,'session_name'=>'dart_public_fixture','session_lifetime'=>900];`);

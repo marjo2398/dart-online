@@ -1,4 +1,5 @@
-import { mkdtempSync, mkdirSync, cpSync, writeFileSync, readFileSync } from 'node:fs';
+import { copyPublicApi } from '../tools/public-api.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,8 +13,7 @@ const php = process.env.DART_TEST_PHP || resolve(repo, '../dart-lens/.tools/onli
 const scratch = mkdtempSync(join(tmpdir(), 'dart-sqlite-test-'));
 const apiDir = join(scratch, 'dart', 'api');
 mkdirSync(apiDir, { recursive: true });
-cpSync(join(repo, 'public/api'), apiDir, { recursive: true, filter: p => !/config\.local\.php$|data[\\/](?!\.htaccess$|\.gitkeep$).+/.test(p) });
-mkdirSync(join(apiDir, 'data'), { recursive: true });
+copyPublicApi(repo, apiDir);
 const secret = randomUUID();
 writeFileSync(join(scratch, 'fixture-login.json'), JSON.stringify({ password: secret }));
 const hash = execFileSync(php, ['-r', 'echo password_hash($argv[1],PASSWORD_DEFAULT);', secret], { encoding: 'utf8' });

@@ -1,7 +1,8 @@
+import { Brand, RouteHint } from './Brand';
+import { Monitor, History, Pause, BarChart3 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  ArrowRight,
   Check,
   LoaderCircle,
   Mic,
@@ -27,6 +28,7 @@ import WriteStatus, { useWriteState } from './WriteStatus';
 import type { GameSnapshot, MatchPlayerState, Visit } from '../types';
 
 interface DartGameProps {
+  initialTv?: boolean;
   initialSnapshot: GameSnapshot;
   onExit: () => Promise<void>;
   onRematch: (s: GameSnapshot) => void;
@@ -126,18 +128,18 @@ function visitLabel(visit: Visit): string {
   return String(visit.applied_score);
 }
 
-function PlayerBoard({ player, active, visits, setsMode }: { player: MatchPlayerState; active: boolean; visits: Visit[]; setsMode: boolean }) {
+function PlayerBoard({ player, active, visits }: { player: MatchPlayerState; active: boolean; visits: Visit[] }) {
   return <article className={'scoreboard-player '+(active?'is-active':'')} aria-label={player.name+(active?', aktywny zawodnik':'')}>
-    <h2 title={player.name}>{active && <span aria-hidden="true">▶ </span>}{player.name}</h2>
+    <h2 title={player.name}><span>{player.name}</span>{active && <small aria-label="Rzuca">▶</small>}</h2>
     <div className="remaining-score" data-digits={String(player.remaining).length} aria-label={player.name+', pozostało '+player.remaining}>{player.remaining}</div>
-    <p className="player-average">Średnia 3: <strong>{player.darts?player.average.toFixed(2):'—'}</strong></p>
-    <p className="player-legs">Legi {setsMode?player.set_legs:player.legs}{setsMode?' · sety '+player.sets:''}</p>
-    <div className="recent-visits" aria-label={'Ostatnie wizyty: '+player.name}>{visits.map(visit=><span key={visit.id} className={visit.is_bust?'bust':visit.is_checkout?'checkout':''}>{visitLabel(visit)}</span>)}</div>
+    <p className="player-average">Średnia 3 <strong>{player.darts?player.average.toFixed(2).replace('.',','):'—'}</strong></p>
+    <div className="recent-visits" aria-label={'Ostatnie wizyty: '+player.name}><small>Ostatnie wizyty</small>{visits.map(visit=><span key={visit.id} className={visit.is_bust?'bust':visit.is_checkout?'checkout':''}>{visitLabel(visit)}</span>)}</div>
     {!player.opened&&<p className="sync-warning">Wymagane otwarcie</p>}
   </article>;
 }
 
-export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGameProps) {
+export default function DartGame({ initialTv=false, initialSnapshot, onExit, onRematch }: DartGameProps) {
+  const [tv,setTv] = useState(initialTv);
   const preferences=usePreferences();const [appSettings,setAppSettings]=useState(false);const [lastRead,setLastRead]=useState(Date.now());
   const [snapshot, setSnapshot] = useState(initialSnapshot);
   const [inputValue, setInputValue] = useState('');
@@ -179,15 +181,21 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
 
   const currentPlayer = snapshot.players.find((player) => player.id === snapshot.game.current_player_id) ?? null;
   useEffect(()=>{setAttempts('');},[snapshot.game.revision]);
-  useEffect(()=>{const pref=snapshot.profile_preferences?.[snapshot.game.current_player_id??0];setHintsEnabled(pref?.hints_enabled??false);},[snapshot.game.current_player_id]);
+  useEffect(()=>{const pref=snapshot.profile_preferences?.[snapshot.game.current_player_id??0];setHintsEnabled(pref?.hints_enabled??true);},[snapshot.game.current_player_id]);
   const recordingDetail=recording==='extended'?{recording_level:'extended' as const,...(attempts!==''?{checkout_attempts:Number(attempts)}:{})}:{recording_level:'quick' as const};
   const winner = snapshot.players.find((player) => player.id === snapshot.game.winner_id) ?? null;
-  const legStarter = snapshot.players.find((player) => player.id === snapshot.game.leg_starter_id);
   const currentLegVisits = snapshot.visits.filter((visit) => visit.leg_no === snapshot.game.current_leg);
   const visitsFor = (playerId: number) => currentLegVisits.filter((visit) => visit.player_id === playerId).slice(-3);
 
   const installSnapshot = (next: GameSnapshot, remote = false) => {
-    if (next.game.id !== snapshotRef.current.game.id || next.game.revision < snapshotRef.current.game.revision) return;
+    if (next.game.id !== snapshotRef.current.game.id || next.game.revision < snapshotRef.current.game.revision) {
+      setFresh(false);
+      return;
+    }
+    if (next === snapshotRef.current) {
+      if (!preferences.autoRefresh) setLastRead(Date.now());
+      return;
+    }
     if (next.game.revision !== snapshotRef.current.game.revision) {
       if (remote && draftRef.current) setError('Mecz zmienił się na innym ekranie. Wpis wyczyszczono — sprawdź aktywnego zawodnika.');
       if (remote) setRefereeMessage(describeSnapshot(next));
@@ -208,25 +216,31 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
     let timer: ReturnType<typeof setTimeout>;
     let controller: AbortController | null = null;
     const poll = async () => {
-      if (stopped || running) return;
+      if (stopped || running || document.hidden) return;
       running = true;
       const generation = generationRef.current;
       controller = new AbortController();
       try {
-        const next = await api.game(initialSnapshot.game.id, controller.signal);
-        if (stopped) return;
-        failures = 0; setFresh(true);
-        if (generation === generationRef.current && !busyRef.current) installSnapshot(next, true);
+        const next = await api.game(initialSnapshot.game.id, controller.signal, snapshotRef.current);
+        if (stopped || generation !== generationRef.current || busyRef.current) return;
+        failures = 0;
+        setFresh(true);
+        installSnapshot(next, true);
       } catch (caught) {
-        if (stopped) return;
-        failures++; setFresh(false); setPendingVisit(null);
+        if (stopped || generation !== generationRef.current || busyRef.current) return;
+        failures++; setFresh(false); setPendingVisit(null); setRemainingDialog(null);
         authError(caught);
       } finally {
         running = false;
-        if (!stopped && preferences.autoRefresh) timer = setTimeout(poll, failures ? Math.min(15000, 1000 * 2 ** Math.min(failures, 4)) : document.hidden ? 5000 : 750);
+        if (!stopped && preferences.autoRefresh && !document.hidden) {
+          timer = setTimeout(poll, failures ? Math.min(15000, 1000 * 2 ** Math.min(failures, 4)) : 750);
+        }
       }
     };
-    const wake = () => { if (!running && !stopped) { clearTimeout(timer); void poll(); } };
+    const wake = () => {
+      clearTimeout(timer);
+      if (!document.hidden) void poll();
+    };
     void poll();
     window.addEventListener('dart-refresh',wake);
     if(preferences.autoRefresh){window.addEventListener('online', wake);document.addEventListener('visibilitychange', wake);}
@@ -360,7 +374,9 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
   };
   const recover = async () => {
     generationRef.current++;
-    installSnapshot(await api.game(snapshot.game.id), true); setFresh(true);
+    const next = await api.game(snapshot.game.id);
+    setFresh(true);
+    installSnapshot(next, true);
   };
 
   const handleVoiceCommand = async (rawCommand: string) => {
@@ -396,6 +412,8 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
     recognition.lang = 'pl-PL';
     recognition.interimResults = false;
     recognition.onresult = (event: any) => {
+      // stop() can deliver one last transcript after the user has left the match.
+      if (!listeningRef.current || document.hidden) return;
       const lastResult = event.results[event.results.length - 1];
       const transcript = String(lastResult[0].transcript ?? '').trim();
       commandRef.current(transcript).catch((caught) => setError(messageFrom(caught)));
@@ -418,14 +436,30 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
       }
     };
     recognitionRef.current = recognition;
-
+    const stopWhenHidden = () => {
+      if (!document.hidden || !listeningRef.current) return;
+      listeningRef.current = false;
+      setIsListening(false);
+      recognition.stop();
+    };
+    document.addEventListener('visibilitychange', stopWhenHidden);
     return () => {
+      document.removeEventListener('visibilitychange', stopWhenHidden);
+      recognition.onresult = null;
+      recognition.onerror = null;
       listeningRef.current = false;
       recognition.onend = null;
       recognition.stop();
       recognitionRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if ((!report && !appSettings && fresh && snapshot.game.operation_state === 'playing') || !listeningRef.current) return;
+    listeningRef.current = false;
+    setIsListening(false);
+    recognitionRef.current?.stop();
+  }, [report, appSettings, fresh, snapshot.game.operation_state]);
 
   useEffect(() => {
     if (!voiceEnabled || !refereeMessage || !('speechSynthesis' in window)) return;
@@ -444,7 +478,7 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
   }, [busy, pendingVisit, remainingDialog, snapshot.game.status]);
 
   const toggleListening = () => {
-    if (!recognitionRef.current || busy) return;
+    if (!recognitionRef.current || (busy && !listeningRef.current)) return;
     if (listeningRef.current) {
       listeningRef.current = false;
       setIsListening(false);
@@ -465,10 +499,12 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
   const pendingProposals = snapshot.observations.filter(o=>o.status==='pending').length;
   const menuTitles = {actions:'Menu meczu',settings:'Ustawienia',history:'Historia i korekty',connections:'Połączenia, kamera i eksport',management:'Zakończenie i zatwierdzenie'};
   const chooseMode = (mode:'score'|'remaining'|'darts') => { setRequestedDarts(mode==='darts'); if(mode!=='darts')setEntryMode(mode); setInputValue(''); setPendingVisit(null);setRemainingDialog(null); };
+  const playing = snapshot.game.operation_state==='playing';
+  const pauseGame = ()=>{if(window.confirm(snapshot.game.is_paused?'Wznowić grę?':'Wstrzymać grę? Częściowa wizyta zostanie zachowana.'))void runCommand(()=>api.matchOperation(snapshot.game.is_paused?'game-resume':'game-pause',snapshot.game.id,snapshot.game.revision));};
   if(appSettings)return <main className="app-shell"><AppSettings onBack={()=>setAppSettings(false)}/></main>;
   if(report)return <main className="match-shell"><MatchReport id={snapshot.game.id} onBack={()=>setReport(false)} onHistory={()=>void onExit()} onRematch={snapshot.game.origin?.read_only?undefined:()=>{setReport(false);setPanel('management');}}/></main>;
   return (
-    <main className="match-shell compact-match">
+    <main className={'match-shell compact-match pd-match'+(tv?' pd-tv':'')}>
       {remainingDialog && <div className="modal-backdrop" role="presentation"><section ref={dialogRef} tabIndex={-1} className="decision-modal" role="dialog" aria-modal="true" aria-label="Potwierdź stan pozostało" onKeyDown={e => { if (e.key === 'Escape' && !e.repeat && !busy) setRemainingDialog(null); if (e.key === 'Enter' && e.repeat) e.preventDefault(); }}>
         <h2>Pozostało po wizycie: {remainingDialog.value}</h2>
         <p>Oryginalny stan: {currentPlayer?.remaining}. Serwer sprawdzi osiągalność i zasady zakończenia.</p>
@@ -519,9 +555,11 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
 
       <div inert={pendingVisit!==null||remainingDialog!==null}>
       <header className="match-topbar">
+        <Brand/>
         <button className="button button-ghost" aria-label="Powrót do menu" disabled={busy} onClick={handleExit}><ArrowLeft aria-hidden="true" /><span>Menu</span></button>
-        <div className="match-brand"><strong>{snapshot.game.starting_score} · {snapshot.game.config.match.unit==='sets'?'do '+snapshot.game.config.match.target+' setów':snapshot.game.config.match.unit==='fixed'?snapshot.game.config.match.target+' legów':'BO'+(snapshot.game.config.match.target*2-1)}</strong><small>{snapshot.game.origin?.mode==='archive'?'Archiwum z APK · tylko odczyt':snapshot.game.origin?.mode==='unknown'?'Import APK · tryb niepotwierdzony':snapshot.game.origin?.kind==='android'?'Udostępniony z APK':'Mecz online'} · #{snapshot.game.id}</small></div>
-        <button className="button button-secondary" aria-expanded={panel!==null} onClick={()=>setPanel(panel?null:'actions')}>Działania{pendingProposals>0&&<span className="counter">{pendingProposals}</span>}</button>
+        <div className="match-brand"><strong>{snapshot.game.starting_score} · {snapshot.game.config.match.unit==='sets'?'do '+snapshot.game.config.match.target+' setów':snapshot.game.config.match.unit==='fixed'?snapshot.game.config.match.target+' legów':'BO'+(snapshot.game.config.match.target*2-1)} · {snapshot.game.config.scoring.out} out</strong><small>{snapshot.game.origin?.mode==='archive'?'Archiwum z APK · tylko odczyt':snapshot.game.origin?.mode==='unknown'?'Import APK · tryb niepotwierdzony':snapshot.game.origin?.kind==='android'?'Udostępniony z APK':'Mecz online'} · #{snapshot.game.id}</small></div>
+        {fresh && <span className="pd-online">Online</span>}
+        {tv ? <button className="button button-secondary" onClick={()=>setTv(false)}>Wróć do gry</button> : <button className="button button-secondary" aria-expanded={panel!==null} onClick={()=>setPanel(panel?null:'actions')}>Działania{pendingProposals>0&&<span className="counter">{pendingProposals}</span>}</button>}
       </header>
       <div className="match-content">
         <p className={fresh?'sync-status':'sync-status sync-warning'} role="status">{fresh?'Połączono · rewizja '+snapshot.game.revision:'Brak połączenia — wynik może być nieaktualny. Zapisy wstrzymane.'} · {phaseNames[snapshot.game.operation_state]}</p>
@@ -530,16 +568,23 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
         {archiveOnly&&<p className="sync-warning">Zsynchronizowana historia nie została udostępniona do sterowania. Zachowano wynik i statystyki.</p>}
         <div className="match-play-layout">
           <div className="match-score-side">
+            <h1 className="pd-leg">Leg {snapshot.game.current_leg}</h1>
+            {snapshot.game.phase==='decider' && <strong className="pd-decider">Decydujący leg</strong>}
             <section className="scoreboard" aria-label="Wyniki obu zawodników">
-              <PlayerBoard player={snapshot.players[0]} active={snapshot.game.current_player_id===snapshot.players[0].id} visits={visitsFor(snapshot.players[0].id)} setsMode={snapshot.game.config.match.unit==='sets'}/>
-              <PlayerBoard player={snapshot.players[1]} active={snapshot.game.current_player_id===snapshot.players[1].id} visits={visitsFor(snapshot.players[1].id)} setsMode={snapshot.game.config.match.unit==='sets'}/>
+              <PlayerBoard player={snapshot.players[0]} active={snapshot.game.current_player_id===snapshot.players[0].id} visits={visitsFor(snapshot.players[0].id)}/>
+              <PlayerBoard player={snapshot.players[1]} active={snapshot.game.current_player_id===snapshot.players[1].id} visits={visitsFor(snapshot.players[1].id)}/>
+              <div className="pd-legs">Legi<b>{snapshot.players[0].set_legs} : {snapshot.players[1].set_legs}</b></div>
             </section>
-            <p className="leg-summary">Legi {snapshot.players[0].set_legs} : {snapshot.players[1].set_legs}{snapshot.game.config.match.unit==='sets'?' · Sety '+snapshot.players[0].sets+' : '+snapshot.players[1].sets:''} · leg {snapshot.game.current_leg}{snapshot.game.config.match.unit==='sets'?' · set '+snapshot.game.current_set:''}</p>
+            {snapshot.game.config.match.unit==='sets'&&<p className="leg-summary">Sety {snapshot.players[0].sets} : {snapshot.players[1].sets} · set {snapshot.game.current_set}</p>}
+            {playing && currentPlayer && <div className="pd-turn">
+              <strong>Rzuca {currentPlayer.name}{snapshot.partial_visit?' · lotka '+snapshot.game.context.dart_no+'/3':''}</strong>
+              {hintsEnabled && currentPlayer.remaining<=170 && <RouteHint key={snapshot.game.revision} snapshot={snapshot}/>}
+            </div>}
             <p className="referee-message" aria-live="polite">{refereeMessage}</p>
-            {snapshot.game.phase!=='regular'&&snapshot.game.phase!=='finished'&&<p className="sync-warning">{({decider:'Decydujący leg',advantage:'Gra na przewagę',sudden_death:'Sudden death',awaiting_starter:'Oczekiwanie na wynik bull-off'} as Record<string,string>)[snapshot.game.phase]}</p>}
-            <p className="format-caption">{snapshot.game.format_description}</p>
+            {snapshot.game.phase!=='regular'&&snapshot.game.phase!=='finished'&&snapshot.game.phase!=='decider'&&<p className="sync-warning">{({decider:'Decydujący leg',advantage:'Gra na przewagę',sudden_death:'Sudden death',awaiting_starter:'Oczekiwanie na wynik bull-off'} as Record<string,string>)[snapshot.game.phase]}</p>}
+            <details className="format-caption"><summary>Format meczu</summary>{snapshot.game.format_description}</details>
           </div>
-          {panel ? <section className="panel match-menu" aria-label={menuTitles[panel]}>
+          {tv ? null : panel ? <section className="panel match-menu" aria-label={menuTitles[panel]}>
             <div className="section-heading"><h2>{menuTitles[panel]}</h2><button className="button button-ghost" onClick={()=>setPanel(null)}>Wróć do meczu</button></div>
             {panel!=='actions'&&<button className="button button-ghost" onClick={()=>setPanel('actions')}>Wszystkie działania</button>}
             {panel==='actions'&&<div className="match-menu-actions">
@@ -548,14 +593,14 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
               <button className="button button-secondary" onClick={()=>setReport(true)}>Statystyki i eksport</button>
               <button className="button button-secondary" onClick={()=>setPanel('settings')}>Ustawienia</button>
               <button className="button button-secondary" onClick={()=>setPanel('connections')}>Połączenia i kamera{pendingProposals?' · '+pendingProposals+' do sprawdzenia':''}</button>
-              {snapshot.game.status==='active'&&<button className="button button-secondary" disabled={writesDisabled||!snapshot.permissions.includes('pause')} onClick={()=>{if(window.confirm(snapshot.game.is_paused?'Wznowić grę?':'Wstrzymać grę? Częściowa wizyta zostanie zachowana.'))void runCommand(()=>api.matchOperation(snapshot.game.is_paused?'game-resume':'game-pause',snapshot.game.id,snapshot.game.revision));}}>{snapshot.game.is_paused?'Wznów grę':'Pauza'}</button>}
+              {snapshot.game.status==='active'&&<button className="button button-secondary" disabled={writesDisabled||!snapshot.permissions.includes('pause')} onClick={pauseGame}>{snapshot.game.is_paused?'Wznów grę':'Pauza'}</button>}
               <button className="button button-secondary" onClick={()=>setPanel('management')}>Zakończenie i zatwierdzenie</button>
             </div>}
             {panel==='settings'&&<>
               <label>Poziom zapisu<select value={recording} disabled={writesDisabled} onChange={e=>{setRecording(e.target.value as typeof recording);setAttempts('');setInputValue('');}}><option value="quick">Szybki — suma, bez deklaracji prób</option><option value="extended">Rozszerzony — jawne próby checkoutu</option><option value="detailed">Szczegółowy — rzeczywiste pola i opcjonalny cel</option></select></label>
               <p>Przy checkout, buście lub rozszerzonym zapisie potwierdzisz potrzebne dane w dialogu. Nieznane próby pozostają nieznane.</p>
               <button className="button button-secondary" onClick={()=>setVoiceEnabled(v=>!v)}>{voiceEnabled?<Volume2/>:<VolumeX/>}{voiceEnabled?'Wyłącz głos sędziego':'Włącz głos sędziego'}</button>
-              <button className="button button-secondary" onClick={toggleListening} disabled={!voiceAvailable||scoringDisabled}>{isListening?<Mic/>:<MicOff/>}{isListening?'Zatrzymaj nasłuch':'Komendy głosowe'}</button><p className="muted">Komendy: „wynik 60”, „cofnij”. Dostępność mikrofonu zależy od przeglądarki.</p>
+              <button className="button button-secondary" onClick={toggleListening} disabled={!voiceAvailable||(!isListening&&scoringDisabled)}>{isListening?<Mic/>:<MicOff/>}{isListening?'Zatrzymaj nasłuch':'Komendy głosowe'}</button><p className="muted">Komendy: „wynik 60”, „cofnij”. Dostępność mikrofonu zależy od przeglądarki.</p>
               <CheckoutPanel snapshot={snapshot} enabled={hintsEnabled} setEnabled={setHintsEnabled}/>
             </>}
             {panel==='history'&&<><HistoryCorrection snapshot={snapshot} disabled={writesDisabled} run={runCommand}/><DartControls snapshot={snapshot} disabled={writesDisabled} run={runCommand} view="history"/><details><summary>Legi — hold / break</summary><ul>{snapshot.leg_results.map(l=><li key={l.leg_no}>Leg {l.leg_no}, set {l.set_no}: {snapshot.players.find(p=>p.id===l.winner_id)?.name} · {l.kind}</li>)}</ul></details></>}
@@ -567,13 +612,20 @@ export default function DartGame({ initialSnapshot, onExit, onRematch }: DartGam
             :snapshot.game.is_paused?<div className="finished-state"><h2>Pauza</h2><p>Wynik i częściowa wizyta są zachowane.</p><button className="button button-primary" disabled={writesDisabled} onClick={()=>runCommand(()=>api.matchOperation('game-resume',snapshot.game.id,snapshot.game.revision))}>Wznów grę</button></div>
             :snapshot.game.phase==='awaiting_starter'?<div className="finished-state"><h2>Kto wygrał bull-off?</h2>{snapshot.players.map(p=><button className="button button-primary" key={p.id} disabled={writesDisabled} onClick={()=>runCommand(()=>api.selectStarter(snapshot.game.id,p.id,snapshot.game.revision))}>{p.name}</button>)}</div>
             :<>
-              <div className="entry-toolbar"><div className="entry-tabs" aria-label="Sposób wpisywania">{(['score','remaining','darts'] as const).map(m=><button key={m} className={'button '+((m==='darts'?individual:!individual&&entryMode===m)?'button-selected':'button-secondary')} aria-pressed={m==='darts'?individual:!individual&&entryMode===m} disabled={scoringDisabled||(m!=='darts'&&(!!snapshot.partial_visit||!snapshot.game.aggregate_allowed||recording==='detailed'))} onClick={()=>chooseMode(m)}>{m==='score'?'Zdobyte':m==='remaining'?'Pozostało':'Lotki'}</button>)}</div><button className="button button-ghost" disabled={writesDisabled||!snapshot.can_undo||!snapshot.permissions.includes('correct_last')} onClick={handleUndo}><RotateCcw aria-hidden="true"/>Cofnij</button></div>
-              <p className="turn-caption"><span className="live-dot"/>Rzuca <strong>{currentPlayer?.name}</strong>{snapshot.partial_visit?' · lotka '+snapshot.game.context.dart_no+'/3':''}</p>
+              <div className="entry-toolbar"><div className="entry-tabs" aria-label="Sposób wpisywania">{(['score','remaining','darts'] as const).map(m=><button key={m} className={'button '+((m==='darts'?individual:!individual&&entryMode===m)?'button-selected':'button-secondary')} aria-pressed={m==='darts'?individual:!individual&&entryMode===m} disabled={scoringDisabled||(m!=='darts'&&(!!snapshot.partial_visit||!snapshot.game.aggregate_allowed||recording==='detailed'))} onClick={()=>chooseMode(m)}>{m==='score'?'Zdobyte':m==='remaining'?'Pozostało':'Lotki'}</button>)}</div><button className="button button-ghost" disabled={writesDisabled||!snapshot.can_undo||!snapshot.permissions.includes('correct_last')} onClick={handleUndo}><RotateCcw aria-hidden="true"/>Cofnij ostatni zapis</button></div>
               {individual?<DartControls snapshot={snapshot} disabled={writesDisabled} run={runCommand} detailed={recording==='detailed'} view="darts"/>:<ScoreEntry inputRef={inputRef} value={inputValue} onChange={setInputValue} mode={entryMode} remaining={currentPlayer?.remaining??0} disabled={scoringDisabled||pendingVisit!==null||remainingDialog!==null} onSubmit={()=>{if(entryMode==='score')void beginScore(Number(inputValue));else{setRemainingDialog({value:Number(inputValue),revision:snapshot.game.revision});setRemainingDarts(3);setRemainingDouble(false);setZeroConfirmed(false);}}}/>}
               {pendingProposals>0&&<button className="button button-secondary" onClick={()=>setPanel('connections')}>Sprawdź propozycję kamery · {pendingProposals}</button>}
             </>}
           </section>}
         </div>
+        {tv && !preferences.autoRefresh && <button className="button button-secondary" onClick={()=>window.dispatchEvent(new Event('dart-refresh'))}>Odśwież stan</button>}
+        {!tv && <footer className="pd-tools">
+          {snapshot.game.status==='active'&&<button disabled={writesDisabled||!snapshot.permissions.includes('pause')} onClick={pauseGame}><Pause/>{snapshot.game.is_paused?'Wznów':'Pauza'}</button>}
+          <button onClick={()=>setPanel('history')}><History/>Historia i korekty</button>
+          <button onClick={()=>setReport(true)}><BarChart3/>Statystyki</button>
+          <button onClick={()=>setVoiceEnabled(x=>!x)} aria-pressed={voiceEnabled}>{voiceEnabled?<Volume2/>:<VolumeX/>}Głos</button>
+          <button onClick={()=>{setPanel(null);setTv(true);}} disabled={isListening||busy}><Monitor/>Tryb TV</button>
+        </footer>}
       </div>
       </div>
     </main>

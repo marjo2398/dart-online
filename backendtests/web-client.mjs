@@ -6,6 +6,7 @@ import http from 'node:http';
 // The actual TypeScript client talks to a controlled HTTP server, without browser state or production data.
 const records = new Map();
 let dropReply = true;
+let incompleteReply = false;
 let seen = [];
 let rejectNext = false;
 let delayedDashboard;
@@ -29,6 +30,7 @@ const server = http.createServer(async (req, res) => {
   seen.push(JSON.stringify(body));
   if (rejectNext) { rejectNext = false; res.statusCode = 409; return res.end(JSON.stringify({ ok: false, error: { code: 'revision-conflict', message: 'conflict' } })); }
   if (!records.has(body.command_id)) records.set(body.command_id, { id: records.size + 1, name: body.name });
+  if (incompleteReply) { incompleteReply = false; return res.end(JSON.stringify({ ok: true })); }
   if (dropReply) { dropReply = false; req.socket.destroy(); return; }
   res.end(JSON.stringify({ ok: true, data: records.get(body.command_id) }));
 });
@@ -70,6 +72,21 @@ try {
   limitNext=true;await assert.rejects(restarted.api.createPlayer('RETRY AFTER RATE'),e=>e.status===429);const limited=restarted.pendingCommand();assert(limited);assert.equal(restarted.currentWriteState(),'unknown');await restarted.retryPending();assert.equal(JSON.parse(seen.at(-1)).command_id,limited.body.command_id);
   csrfFailures=2;const beforeRenew=sessionReads;await assert.rejects(restarted.api.createPlayer('COOKIE BLOCKED'),e=>e.status===403);assert.equal(sessionReads,beforeRenew+1);assert(restarted.pendingCommand());await restarted.retryPending();
   console.log('PASS: 429 preserves pending UUID and repeated CSRF denial stops after one renewal');
+  incompleteReply = true;
+  await assert.rejects(restarted.api.createPlayer('MISSING DATA'), e => e.code === 'invalid-response');
+  assert.equal(restarted.currentWriteState(), 'unknown');
+  assert.equal((await restarted.retryPending()).name, 'MISSING DATA');
+  assert.equal(seen.at(-1), seen.at(-2));
+  const storageKey = 'dart-online.pending-command.v3';
+  for (const damaged of ['', '{', '{"action":"x","body":{"command_id":"bad"}}']) {
+    storage.set(storageKey, damaged);
+    const count = seen.length;
+    await assert.rejects(restarted.retryPending(), e => e.code === 'pending-storage-invalid');
+    assert.equal(seen.length, count);
+    assert.equal(storage.get(storageKey), damaged);
+    storage.delete(storageKey);
+  }
+  console.log('PASS: incomplete acknowledgement preserves UUID and damaged session storage fails closed');
   const stale = restarted.api.dashboard();
   const staleResult = assert.rejects(stale, e => e.status === 401);
   while (!delayedDashboard) await new Promise(resolve => setTimeout(resolve, 5));

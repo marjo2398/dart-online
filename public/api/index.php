@@ -40,10 +40,20 @@ final class ApiProblem extends RuntimeException
     }
 }
 
-function sendJson(int $status, array $payload): void
+function sendJson(int $status, array $payload, bool $conditional = false): void
 {
+    $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    if ($conditional) {
+        // Hash the authorized representation. Cameras, permissions and expiry can change without a new score.
+        $tag = 'W/"' . hash('sha256', $json) . '"';
+        header('ETag: ' . $tag);
+        if (trim($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $tag) {
+            http_response_code(304);
+            exit;
+        }
+    }
     http_response_code($status);
-    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    echo $json;
     exit;
 }
 
@@ -51,7 +61,9 @@ function sendData(array $data, int $status = 200): void
 {
     global $database;
     if ($database instanceof PDO && $database->inTransaction()) { $database->commit(); }
-    sendJson($status, ['ok' => true, 'data' => $data]);
+    $conditional = $status === 200 && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
+        && in_array($_GET['action'] ?? '', ['dashboard', 'game'], true);
+    sendJson($status, ['ok' => true, 'data' => $data], $conditional);
 }
 
 function problem(int $status, string $code, string $message, ?array $details = null): void
@@ -703,9 +715,13 @@ function replayGame(array $game, array $visits): array
     return $snapshot;
 }
 
-function fetchGameSnapshot(PDO $pdo, int $gameId): array
+function fetchGameSnapshot(PDO $pdo, int $gameId, bool $checkClient = false): array
 {
     $row = fetchGameRow($pdo, $gameId);
+    if ($checkClient) {
+        assertFormatClient($row);
+        assertOperationsRead($row);
+    }
     return enrichSnapshot($pdo, $row, replayGame($row, fetchGameVisits($pdo, $gameId)));
 }
 
@@ -756,21 +772,36 @@ function fetchVisitsGrouped(PDO $pdo, array $gameIds): array
     if ($gameIds === []) {
         return [];
     }
-    $placeholders = implode(',', array_fill(0, count($gameIds), '?'));
-    $statement = $pdo->prepare('SELECT * FROM visits WHERE active=1 AND game_id IN (' . $placeholders . ') ORDER BY game_id, visit_no, id');
-    $statement->execute($gameIds);
     $grouped = [];
-    foreach ($statement->fetchAll() as $row) {
-        $visit = normalizeVisit($row);
-        $grouped[$visit['game_id']][] = $visit;
+    // Stay below the bind parameter limit on older SQLite builds.
+    foreach (array_chunk($gameIds, 500) as $ids) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $statement = $pdo->prepare('SELECT * FROM visits WHERE active=1 AND game_id IN (' . $placeholders . ') ORDER BY game_id, visit_no, id');
+        $statement->execute($ids);
+        foreach ($statement as $row) {
+            $visit = normalizeVisit($row);
+            $grouped[$visit['game_id']][] = $visit;
+        }
     }
     return $grouped;
 }
 
-function getDashboard(PDO $pdo): array
+function getDashboard(PDO $pdo, ?int $assigned = null): array
 {
-    $activeRows = fetchGameRows($pdo, false);
-    $historyRows = fetchGameRows($pdo, true);
+    if ($assigned === null) {
+        $activeRows = fetchGameRows($pdo, false);
+        $historyRows = fetchGameRows($pdo, true);
+        $players = getPlayers($pdo);
+    } else {
+        $row = fetchGameRow($pdo, $assigned);
+        assertFormatClient($row);
+        assertOperationsRead($row);
+        $finished = $row['finished_at'] !== null || $row['winner_id'] !== null;
+        $activeRows = $finished ? [] : [$row];
+        $historyRows = $finished ? [$row] : [];
+        $players = array_map('normalizePlayer', sqlRows($pdo, 'SELECT * FROM players WHERE id IN (?,?)',
+            [$row['player1_id'], $row['player2_id']]));
+    }
     $allRows = array_merge($activeRows, $historyRows);
     $ids = array_map(static fn (array $row): int => (int) $row['id'], $allRows);
     $visits = fetchVisitsGrouped($pdo, $ids);
@@ -781,7 +812,7 @@ function getDashboard(PDO $pdo): array
     }
 
     return [
-        'players' => getPlayers($pdo),
+        'players' => $players,
         'active_games' => array_map(static fn (array $row): array => $summaries[(int) $row['id']], $activeRows),
         'history' => array_map(static fn (array $row): array => $summaries[(int) $row['id']], $historyRows),
         'templates' => supportsFormats() ? listTemplates($pdo) : [],
@@ -1048,19 +1079,7 @@ try {
     if ($action === 'sync-capabilities') { requireMethod('GET'); sendData(['rules_contract'=>LOCAL_RULES_CONTRACT,'formats'=>1,'operations'=>2,'schema'=>9,'version'=>DART_RELEASE,'pairing'=>['digits'=>4,'ttl_seconds'=>300,'recovery'=>1],'apk_url'=>'https://drive.google.com/file/d/1cm15GqSPISJvoBNqOskej0uWZsng1NMl/view?usp=drivesdk']); }
     if ($action === 'dashboard') {
         requireMethod('GET');
-        $data = getDashboard($database);
-        $assigned = $actor['device']['game_id'] ?? null;
-        if ($assigned !== null) {
-            assertFormatClient(fetchGameRow($database,$assigned));
-            assertOperationsRead(fetchGameRow($database,$assigned));
-            $snapshot = fetchGameSnapshot($database, $assigned);
-            $ids = [$snapshot['game']['player1_id'], $snapshot['game']['player2_id']];
-            $data['players'] = array_map('normalizePlayer',sqlRows($database,'SELECT * FROM players WHERE id IN (?,?)',$ids));
-            foreach (['active_games','history'] as $key) {
-                $data[$key] = array_values(array_filter($data[$key], static fn(array $g): bool => $g['id'] === $assigned));
-            }
-        }
-        sendData($data);
+        sendData(getDashboard($database, $actor['device']['game_id'] ?? null));
     }
     if ($action === 'game') {
         requireMethod('GET');
@@ -1069,9 +1088,7 @@ try {
             problem(422, 'invalid-game-id', 'Podaj prawidłowy identyfikator meczu.');
         }
         assertScope($actor, $gameId);
-        assertFormatClient(fetchGameRow($database,$gameId));
-        assertOperationsRead(fetchGameRow($database,$gameId));
-        sendData(fetchGameSnapshot($database, $gameId));
+        sendData(fetchGameSnapshot($database, $gameId, true));
     }
     if ($action === 'devices') {
         requireMethod('GET');
@@ -1081,8 +1098,7 @@ try {
     if ($action==='checkout-hints') {
         requireMethod('GET');
         $gameId=requiredInt($_GET,'game_id',1,PHP_INT_MAX); assertScope($actor,$gameId);
-        assertFormatClient(fetchGameRow($database,$gameId)); assertOperationsRead(fetchGameRow($database,$gameId));
-        sendData(checkoutHints(fetchGameSnapshot($database,$gameId),$_GET));
+        sendData(checkoutHints(fetchGameSnapshot($database, $gameId, true), $_GET));
     }
     if ($action === 'device-self') {
         requireMethod('GET');
@@ -1135,7 +1151,8 @@ try {
     }
     sendJson($exception->status, ['ok' => false, 'error' => $error]);
 } catch (Throwable $exception) {
-    error_log('Dart Online API failure: ' . $exception->getMessage());
+    error_log(sprintf('Dart Online API failure %s (%d) at %s:%d',
+        get_class($exception), (int) $exception->getCode(), basename($exception->getFile()), $exception->getLine()));
     sendJson(500, [
         'ok' => false,
         'error' => [

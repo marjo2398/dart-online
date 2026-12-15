@@ -23,11 +23,14 @@ let connection = {status:'Jeszcze nie sprawdzono API',lastConfirmed:0};
 export function connectionObservation(){return {...connection};}
 
 export function pendingCommand(): PendingCommand | null {
-  const value = sessionStorage.getItem(pendingKey);
-  if (!value) return null;
   try {
+    const value = sessionStorage.getItem(pendingKey);
+    if (value === null) return null;
     const parsed = JSON.parse(value) as PendingCommand;
-    if (typeof parsed.action === 'string' && typeof parsed.body?.command_id === 'string') return parsed;
+    if (typeof parsed.action === 'string' && /^[a-z]+(?:-[a-z]+)*$/.test(parsed.action)
+        && typeof parsed.body?.command_id === 'string'
+        && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(parsed.body.command_id)
+        && Number.isSafeInteger(parsed.body.expected_revision)) return parsed;
   } catch { /* Fail closed: never silently drop an unresolved write. */ }
   throw new ApiError(0, 'pending-storage-invalid', 'Nie można odczytać niezakończonej operacji. Zachowaj tę kartę i sprawdź historię meczu.');
 }
@@ -41,11 +44,16 @@ function announce(state: WriteState) {
 function endpoint(action: string, query?: Record<string, string | number>): string {
   const url = new URL('./api/index.php', window.location.href);
   url.searchParams.set('action', action);
-  Object.entries(query ?? {}).forEach(([key, value]) => url.searchParams.set(key, String(value)));
+  Object.entries(query ?? {}).forEach(([key, value]) => {
+    if (key !== 'action') url.searchParams.set(key, String(value));
+  });
   return url.toString();
 }
 
+// Validators live only as long as their exact, in-memory snapshot.
+const validators = new WeakMap<GameSnapshot, string>();
 type RequestOptions = {
+  previous?: GameSnapshot;
   method?: 'GET' | 'POST'; body?: Record<string, unknown>;
   query?: Record<string, string | number>; signal?: AbortSignal;
 };
@@ -80,6 +88,8 @@ async function sendRequest<T>(action: string, options: RequestOptions = {}): Pro
       headers.set('X-CSRF-Token', csrfToken);
     }
   }
+  const tag = options.previous && validators.get(options.previous);
+  if (tag) headers.set('If-None-Match', tag);
   const controller = new AbortController();
   const cancel = () => controller.abort();
   options.signal?.addEventListener('abort', cancel, { once: true });
@@ -91,20 +101,43 @@ async function sendRequest<T>(action: string, options: RequestOptions = {}): Pro
       signal: controller.signal,
       body: method === 'POST' ? JSON.stringify(options.body ?? {}) : undefined,
     });
-    let payload: any;
+    if (response.status === 304 && tag && options.previous && response.headers.get('etag') === tag) {
+      connection = { status: 'API odpowiada', lastConfirmed: Date.now() };
+      return options.previous as T;
+    }
+    let payload: unknown;
     try { payload = await response.json(); }
     catch { throw new ApiError(response.status, 'invalid-response', 'Nie udało się odczytać odpowiedzi serwera.'); }
-    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || typeof payload.ok !== 'boolean') {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !('ok' in payload) || typeof payload.ok !== 'boolean') {
       throw new ApiError(response.status, 'invalid-response', 'Serwer zwrócił nieprawidłową odpowiedź.');
     }
     if (!response.ok || payload.ok !== true) {
-      const error = payload.error ?? { code: 'request-failed', message: 'Operacja nie powiodła się.' };
       if (response.status === 401 && csrfToken === requestCsrfToken) csrfToken = null;
-      throw new ApiError(response.status, error.code, error.message, error.details);
+      const error = 'error' in payload ? payload.error : null;
+      if (!error || typeof error !== 'object' || !('code' in error) || typeof error.code !== 'string'
+          || !('message' in error) || typeof error.message !== 'string') {
+        throw new ApiError(response.status, 'invalid-response', 'Nie udało się potwierdzić wyniku operacji.');
+      }
+      const details = 'details' in error && error.details && typeof error.details === 'object'
+        ? error.details as Record<string, unknown> : undefined;
+      throw new ApiError(response.status, error.code, error.message, details);
+    }
+    if (!('data' in payload) || !payload.data || typeof payload.data !== 'object' || Array.isArray(payload.data)) {
+      throw new ApiError(response.status, 'invalid-response', 'Brak danych w odpowiedzi serwera.');
+    }
+    if (action === 'game') {
+      const snapshot = payload.data as GameSnapshot;
+      if (snapshot.game?.id !== options.query?.id || !Number.isSafeInteger(snapshot.game.revision)
+          || !Array.isArray(snapshot.players) || !Array.isArray(snapshot.visits) || !Array.isArray(snapshot.permissions)) {
+        throw new ApiError(response.status, 'invalid-response', 'Nieprawidłowe dane meczu.');
+      }
+      const currentTag = response.headers.get('etag');
+      if (currentTag) validators.set(snapshot, currentTag);
     }
     connection={status:'API odpowiada',lastConfirmed:Date.now()};
     return payload.data as T;
   } catch (error) {
+    if (options.signal?.aborted) throw error;
     connection={...connection,status:error instanceof ApiError&&error.status>0?(error.status>=500?'Błąd serwera':'Serwer odrzucił żądanie — sprawdź komunikat'):'Brak odpowiedzi sieci'};
     if (error instanceof ApiError) throw error;
     throw new ApiError(0, 'network-error', 'Brak odpowiedzi API. Ostatni wynik może być nieaktualny.');
@@ -140,7 +173,8 @@ async function mutate<T>(action: string, body: Record<string, unknown>, revision
   if (pendingCommand() || inFlight) throw new ApiError(409, 'unresolved-command', 'Najpierw sprawdź poprzednią operację przyciskiem „Ponów ten sam zapis”.');
   const command = { action, body: { ...body, command_id: crypto.randomUUID(), expected_revision: revision }, created_at: new Date().toISOString() };
   // Persist before transmitting. Storage failure prevents an unsafe write.
-  sessionStorage.setItem(pendingKey, JSON.stringify(command));
+  try { sessionStorage.setItem(pendingKey, JSON.stringify(command)); }
+  catch { throw new ApiError(0, 'pending-storage-full', 'Nie można zapisać operacji w przeglądarce. Żądanie nie zostało wysłane.'); }
   return execute<T>(command);
 }
 export async function retryPending(): Promise<unknown> {
@@ -159,9 +193,9 @@ export const api = {
   mergeProfiles(source:number,target:number,reason:string,token:string): Promise<unknown> { return mutate('profile-merge',{source_id:source,target_id:target,reason,preview_token:token}); },
   equipment(playerId:number, gear:Partial<Equipment>): Promise<Equipment> { return mutate('equipment-save',{player_id:playerId,...gear,...(gear.id?{equipment_id:gear.id,equipment_revision:gear.revision}:{}),archived:!!gear.archived}); },
   metadata(gameId:number,revision:number,body:Record<string,unknown>): Promise<GameSnapshot> { return mutate('game-metadata',{game_id:gameId,...body},revision); },
-  analysis(filters:AnalysisFilters): Promise<AnalysisPackage> { return request('analysis',{query:filters}); },
+  analysis(filters: AnalysisFilters, signal?: AbortSignal): Promise<AnalysisPackage> { return request('analysis', { query: filters, signal }); },
   matchAnalysis(id:number): Promise<AnalysisPackage> { return request('match-analysis',{query:{game_id:id}}); },
-  history(filters:AnalysisFilters,cursor = ''): Promise<HistoryPage> { return request('history-search',{query:{...filters,cursor}}); },
+  history(filters: AnalysisFilters, cursor = '', signal?: AbortSignal): Promise<HistoryPage> { return request('history-search', { query: { ...filters, cursor }, signal }); },
   remaining(gameId: number, playerId: number, remaining: number, dartsUsed: number, doubleConfirmed: boolean, zeroConfirmed: boolean, revision: number, detail:ScoringDetail = {}): Promise<GameSnapshot> {
     return mutate('remaining-create', { game_id: gameId, player_id: playerId, remaining, darts_used: dartsUsed, double_confirmed: doubleConfirmed, zero_visit_confirmed: zeroConfirmed,...detail }, revision);
   },
@@ -202,7 +236,9 @@ export const api = {
   createGame(player1Id: number, player2Id: number, legsToWin: number, startingScore: number): Promise<GameSnapshot> {
     return mutate('game-create', { player1_id: player1Id, player2_id: player2Id, legs_to_win: legsToWin, starting_score: startingScore });
   },
-  game(gameId: number, signal?: AbortSignal): Promise<GameSnapshot> { return request('game', { query: { id: gameId }, signal }); },
+  game(gameId: number, signal?: AbortSignal, previous?: GameSnapshot): Promise<GameSnapshot> {
+    return request('game', { query: { id: gameId }, signal, previous: previous?.game.id === gameId ? previous : undefined });
+  },
   recordVisit(gameId: number, playerId: number, score: number, dartsUsed: number, doubleConfirmed: boolean, revision: number, detail:ScoringDetail = {}): Promise<GameSnapshot> {
     return mutate('visit-create', { game_id: gameId, player_id: playerId, score, darts_used: dartsUsed, double_confirmed: doubleConfirmed,...detail }, revision);
   },

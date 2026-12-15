@@ -22,8 +22,20 @@ export default function AppSettings({onBack}:{onBack?:()=>void}){
     } finally { if(request===latestCheck.current)setBusy(false); }
   },[]);
   useEffect(()=>{void check();return ()=>{latestCheck.current++;};},[check]);
-  const testVoice=()=>{if(!('speechSynthesis' in window))return;const u=new SpeechSynthesisUtterance('Dart Lens. Pozostało sto osiemdziesiąt.');u.lang='pl-PL';u.voice=voices.find(v=>v.voiceURI===prefs.voiceName)??null;window.speechSynthesis.cancel();window.speechSynthesis.speak(u);};
-  const diagnostic=()=>{const p=pendingCommand();const blob=new Blob([JSON.stringify({app:APP_VERSION,server:window.location.origin+window.location.pathname,access:'public-web',status,last_confirmed:last||null,api:cap,queue:p?{action:p.action,id:p.body.command_id,created_at:p.created_at}:null},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='Dart-Lens-diagnostyka-bez-sekretow.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+  const testVoice=()=>{if(!('speechSynthesis' in window))return;const u=new SpeechSynthesisUtterance('PASZE DARTS. Pozostało sto osiemdziesiąt.');u.lang='pl-PL';u.voice=voices.find(v=>v.voiceURI===prefs.voiceName)??null;window.speechSynthesis.cancel();window.speechSynthesis.speak(u);};
+  const diagnostic = () => {
+    try {
+      const command = pendingCommand();
+      const queue = command ? { action: command.action, id: command.body.command_id, created_at: command.created_at } : null;
+      const data = { app: APP_VERSION, server: location.origin + location.pathname, access: 'public-web',
+        status, last_confirmed: last || null, api: cap, queue };
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Dart-Lens-diagnostyka-bez-sekretow.json';
+      try { link.click(); } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+    } catch (caught) { setError(messageFrom(caught)); }
+  };
   return <section className="panel app-settings">{onBack&&<button className="button button-ghost" onClick={onBack}>Wróć do meczu</button>}<h1>Ustawienia aplikacji</h1><p>Preferencje tej przeglądarki. Zapis nie zmienia wspólnych profili, reguł meczu ani ustawień pozostałych osób.</p>{error&&<p role="alert">{error}</p>}
     <h2>Dźwięk i wpisywanie</h2><label className="check-option"><input type="checkbox" checked={prefs.voice} onChange={e=>update({voice:e.target.checked})}/>Domyślnie komunikaty głosowe</label>
     <label>Dostępny polski głos<select value={prefs.voiceName} onChange={e=>update({voiceName:e.target.value})}><option value="">Domyślny głos systemu</option>{voices.map(v=><option key={v.voiceURI} value={v.voiceURI}>{v.name}{v.localService?' · lokalny':' · wymaga sieci'}</option>)}</select></label><button className="button button-secondary" disabled={!voices.length} onClick={testVoice}>Próba głosu</button>{!voices.length&&<p>Brak dostępnego polskiego głosu lub przeglądarka jeszcze go nie udostępniła. Obsługa głosu zależy od systemu i przeglądarki.</p>}

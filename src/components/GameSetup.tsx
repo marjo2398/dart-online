@@ -30,12 +30,16 @@ function DecidingFields({ rule, onChange, target }: { rule: DecidingRule; onChan
   </div>;
 }
 
-export default function GameSetup({ players, templates, busy, run, onCreated, refresh }: {
-  players: Player[]; templates: MatchTemplate[]; busy: boolean;
+export default function GameSetup({ start = 501, players, templates, busy, run, onCreated, refresh }: {
+  start?: number; players: Player[]; templates: MatchTemplate[]; busy: boolean;
   run: (operation: () => Promise<void>) => Promise<void>; onCreated: (s: GameSnapshot) => void; refresh: () => Promise<void>;
 }) {
   const [custom, setCustom] = useState(false);
-  const [config, setConfig] = useState<MatchConfig>(standard);
+  const [config, setConfig] = useState<MatchConfig>(() => {
+    const initial = standard();
+    initial.scoring.start = start;
+    return initial;
+  });
   const [p1, setP1] = useState(0); const [p2, setP2] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [name, setName] = useState(''); const [favorite, setFavorite] = useState(false);

@@ -10,7 +10,12 @@ export default function ScoreEntry({ value, onChange, mode, disabled, remaining,
   const digit = (key: string) => onChange((value === '0' ? key : value+key).slice(0,5));
   return <form className="score-entry" onSubmit={e => { e.preventDefault(); if (!disabled && value !== '') onSubmit(); }} onKeyDown={e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat && !disabled && value !== '') onSubmit(); }
+    if (e.key === 'Enter') {
+      // Preserve keyboard activation of the focused keypad or preset button.
+      if (e.target instanceof HTMLButtonElement && !e.repeat) return;
+      e.preventDefault();
+      if (!e.repeat && !disabled && value !== '') onSubmit();
+    }
     if (disabled || e.repeat) return;
     if (/^[0-9]$/.test(e.key)) { e.preventDefault(); digit(e.key); }
     if (e.key === 'Backspace') { e.preventDefault(); onChange(value.slice(0,-1)); }
@@ -21,7 +26,7 @@ export default function ScoreEntry({ value, onChange, mode, disabled, remaining,
       <button type="button" className="button button-secondary" disabled={disabled || value === ''} aria-label="Usuń ostatnią cyfrę" onClick={() => onChange(value.slice(0,-1))}>⌫</button>
     </div>
     <p id="score-preview" aria-live="polite" className="score-preview">{mode === 'score' ? 'Zdobyte w wizycie' : 'Pozostało po wizycie'} · podgląd pozostało: <strong>{preview ?? '—'}</strong></p>
-    {mode === 'score' && <div className="popular-scores" aria-label="Popularne wyniki">{[26,41,60,100,140,180,45,81,85].map(n => <button className="button button-secondary" type="button" key={n} disabled={disabled} onClick={() => onChange(String(n))}>{n}</button>)}</div>}
+    {mode === 'score' && <div className="popular-scores" aria-label="Popularne wyniki">{[26,41,45,60,81,85,100,140,180].filter(n=>n<=85||remaining>=n).map(n => <button className="button button-secondary" type="button" key={n} disabled={disabled} onClick={() => onChange(String(n))}>{n}</button>)}</div>}
     <div className="numeric-pad">{['1','2','3','4','5','6','7','8','9','CLR','0'].map(key => <button key={key} type="button" className="button button-secondary" aria-label={key==='CLR'?'Wyczyść wpis':key} disabled={disabled} onClick={() => key==='CLR'?onChange(''):digit(key)}>{key}</button>)}<button type="submit" className="button button-primary" disabled={disabled || value === ''} aria-label="Zatwierdź wynik">OK</button></div>
     <small className="keyboard-hint">Enter = OK · Backspace = usuń cyfrę · Escape = CLR. Zapis dopiero po zatwierdzeniu.</small>
   </form>;

@@ -1,25 +1,25 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync } from 'node:fs';
+import { copyPublicApi } from './tools/public-api.mjs';
 import path from 'path';
 import { defineConfig } from 'vite';
 
-const omitPrivateApiFiles = () => ({
-  name: 'omit-private-api-files',
+const publicFiles = () => ({
+  name: 'public-files',
   apply: 'build' as const,
-  closeBundle() {
-    const apiDirectory = path.resolve(__dirname, 'dist/api');
-    const dataDirectory = path.join(apiDirectory, 'data');
-    rmSync(path.join(apiDirectory, 'config.local.php'), { force: true });
-    rmSync(dataDirectory, { recursive: true, force: true });
-    mkdirSync(dataDirectory, { recursive: true });
-    copyFileSync(path.resolve(__dirname, 'public/api/data/.htaccess'), path.join(dataDirectory, '.htaccess'));
+  writeBundle() {
+    const dist = path.resolve(__dirname, 'dist');
+    copyFileSync(path.resolve(__dirname, 'public/.htaccess'), path.join(dist, '.htaccess'));
+    copyFileSync(path.resolve(__dirname, 'src/brand/Barlow-LICENSE.txt'), path.join(dist, 'assets/Barlow-LICENSE.txt'));
+    copyPublicApi(__dirname, path.join(dist, 'api'));
   },
 });
 
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), omitPrivateApiFiles()],
+  publicDir: false,
+  plugins: [react(), tailwindcss(), publicFiles()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),

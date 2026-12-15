@@ -1,4 +1,5 @@
-import { mkdtempSync, mkdirSync, cpSync, writeFileSync } from 'node:fs';
+import { copyPublicApi } from '../tools/public-api.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +13,7 @@ const php = process.env.DART_TEST_PHP || resolve(repo, '../dart-lens/.tools/onli
 const scratch = mkdtempSync(join(tmpdir(), 'dart-analysis-'));
 const apiDir = join(scratch, 'api');
 mkdirSync(apiDir, { recursive: true });
-cpSync(join(repo, 'public/api'), apiDir, { recursive: true, filter: p => !/config\.local\.php$|data[\\/](?!\.htaccess$|\.gitkeep$).+/.test(p) });
+copyPublicApi(repo, apiDir);
 const secret = randomUUID();
 const hash = execFileSync(php, ['-r','echo password_hash($argv[1],PASSWORD_DEFAULT);',secret], { encoding: 'utf8' });
 writeFileSync(join(apiDir,'config.local.php'), `<?php return ['password_hash'=>'${hash}','secure_cookie'=>false,'session_name'=>'formats_${Date.now()}'];`);

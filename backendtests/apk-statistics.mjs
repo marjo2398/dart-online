@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync,mkdirSync,writeFileSync,existsSync } from 'node:fs';
+import { readFileSync,readdirSync,mkdirSync,writeFileSync,existsSync } from 'node:fs';
 import { join,resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { publicFixture } from './public-fixture.mjs';
@@ -11,7 +11,17 @@ try {
   assert(existsSync(join(classes,'pl/dartlens/localplay/LocalStatistics.class')),'Run the existing Android unit test compilation first. Do not rebuild the APK.');
   function jars(dir){return readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?jars(join(dir,e.name)):e.name.endsWith('.jar')?[join(dir,e.name)]:[]);}
   const jarsRoot=join(android,'.tools/gradle-home/caches/modules-2/files-2.1');
-  const dependencies=[...jars(join(jarsRoot,'org.json/json')),...jars(join(jarsRoot,'org.jetbrains.kotlin/kotlin-stdlib'))];
+  const catalog = readFileSync(join(android, 'gradle/libs.versions.toml'), 'utf8');
+  function dependency(module, key) {
+    const version = catalog.match(new RegExp('^' + key + ' = "([^"]+)"', 'm'))?.[1];
+    assert(version, 'Missing version for ' + module);
+    const roots = [process.env.DART_GRADLE_CACHE, jarsRoot].filter(Boolean);
+    const dir = roots.map(root => join(root, module, version)).find(existsSync);
+    assert(dir, 'Compile unit tests first or set DART_GRADLE_CACHE to modules-2/files-2.1');
+    return jars(dir);
+  }
+  const dependencies = [...dependency('org.json/json', 'jsonTest'),
+    ...dependency('org.jetbrains.kotlin/kotlin-stdlib', 'kotlin')];
   const out=join(f.repo,'.tools/public-web-20261029/statistics-contract');mkdirSync(out,{recursive:true});
   const delimiter=process.platform==='win32'?';':':';const cp=[classes,...dependencies].join(delimiter);
   execFileSync(join(jdk,process.platform==='win32'?'javac.exe':'javac'),['-encoding','UTF-8','-cp',cp,'-d',out,join(f.repo,'backendtests/fixtures/ApkStatisticsFixture.java')],{stdio:'pipe'});
