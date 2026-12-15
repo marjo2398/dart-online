@@ -1,3 +1,9 @@
+# Wdrożono WWW/API 1.3.7 · schema 9 · 15.12.2026
+
+[Stan produkcji i weryfikacja](docs/RELEASE_1_3_7.md). W tej aktualizacji pozostał dotychczasowy schemat. Zgodnie z osobną decyzją dla tego wdrożenia nie wykonano nowej kopii zapasowej. Poniżej historia wdrożeń.
+
+---
+
 # Wdrożono1.3.0 / schema9 — 31.10.2026
 
 Wykonano poniższą procedurę i smoke HTTPS. Wynik i sumy: docs/RELEASE_1_3_0.md. Spójny backup i poprzedni kod: /home/host749284/dart-online-backups/release-1.3.0-20261031-01/. Wszystkie pierwotne wartości zachowane. Nie instalowano APK.
