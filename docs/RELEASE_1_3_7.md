@@ -12,4 +12,4 @@ Kod panelu i API `c34ec104a47891c28f16a449935256908bf2b984`. Wydanie zachowuje p
 
 TypeScript, build Vite 6.4.6, npm audit (0 zgłoszeń), 12 testów Chromium i pełny zestaw backendtests. Sprawdzono 39 przypadków kontraktu, 8 prób kopii zapasowych, migracje z wycofaniem po błędach oraz statystyki obu graczy po imporcie 8 scenariuszy z rzeczywistych klas Kotlin. Test skali obejmował 1200 meczów i 6000 wizyt. [Instrukcja testów](TESTING.md).
 
-Bez wdrożenia na produkcję. Adres publicznego APK w `sync-capabilities` pozostaje przypisany do 1.3.6 do osobnej publikacji.
+[Podpisane APK 1.3.7 (22)](https://drive.google.com/file/d/1kxv9LRwTBDnY-9yxnZnXDiWS4N4esUUS/view?usp=drivesdk) jest dostępne dla każdego z linkiem. Pobrany bez logowania plik ma SHA-256 `059346786867e0c1b545a6d66468276497350b4b0c0f26c4904ec30a0e36347b`. API zwraca ten odnośnik w `sync-capabilities`.

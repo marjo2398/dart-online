@@ -90,6 +90,8 @@ test('browser preferences survive a reload', async ({ page, localUrl }) => {
   await page.goto(localUrl);
   const settings = () => page.getByRole('button', { name: 'Ustawienia aplikacji' }).click();
   await settings();
+  await expect(page.getByRole('link', { name: 'Pobierz aktualne APK z Dysku Google' }))
+    .toHaveAttribute('href', /^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view(?:\?usp=drivesdk)?$/);
   await page.getByRole('combobox', { name: 'Domyślne wpisywanie', exact: true }).selectOption('remaining');
   await page.reload();
   await settings();
