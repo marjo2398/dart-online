@@ -1,6 +1,6 @@
 # Testy przeglądarkowe
 
-`npm run test:e2e` buduje WWW i uruchamia Chromium: start/nawigacja, tworzenie dwóch profili i meczu oraz trwałość ustawień. Każda próba działa na desktopie i mobilnym ekranie, z prawdziwym PHP i nową tymczasową bazą SQLite. Nie łączy się z produkcją.
+`npm run test:e2e` buduje WWW i sprawdza start, profile, wpisywanie wyniku z klawiatury, ustawienia, odświeżanie po utracie sieci, zatrzymanie mikrofonu i stronicowanie historii. Chromium wykonuje 6 scenariuszy w rozmiarach 1280 × 800 i 390 × 844 na lokalnym PHP z tymczasową bazą SQLite. Test głosu symuluje odpowiedź rozpoznawania mowy. Test historii symuluje kolejne strony wyników.
 
 Wymagania: Node.js 20+, `npm ci`, `npx playwright install chromium`, PHP z PDO SQLite. Domyślnie używany jest istniejący PHP z `../dart-lens/.tools/online-runtime/php/php.exe`; inny można wskazać przez `DART_TEST_PHP`. Na przygotowanym komputerze `PLAYWRIGHT_BROWSERS_PATH` wskazuje wspólny katalog w `Documents/Codex/Tools/playwright-browsers` (otwórz nowy terminal po instalacji).
 

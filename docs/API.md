@@ -1,3 +1,9 @@
+# WWW/API 1.3.7 · schema 9
+
+Dla `GET dashboard` i `GET game` serwer po sprawdzeniu uprawnień wylicza słaby ETag z pełnej odpowiedzi JSON. Wartość uwzględnia m.in. uprawnienia i obserwacje kamery niezależnie od rewizji punktacji. Klient może wysłać dokładnie ten znacznik w `If-None-Match` dla tego samego zasobu i sesji. HTTP 304 bez treści z tym samym ETag oznacza potwierdzenie bieżącego odczytu. Przy zmianie danych klient dostaje pełne HTTP 200. Nadal obowiązuje `Cache-Control: no-store`. Bez pasującego stanu w pamięci wykonaj zwykły odczyt. Wersja w `sync-capabilities` to 1.3.7, pozostałe kontrakty wersji 1.3.0 pozostają aktualne.
+
+---
+
 # API1.3.0 / schema9 — 31.10.2026
 
 Aktualny kontrakt parowania i ustawień: [PAIRING_SETTINGS](PAIRING_SETTINGS.md). Nagłówki formats1/operations2, publiczny CSRF, uprawnienia, rewizje i idempotencja pozostają. `sync-capabilities` dodaje version1.3.0, schema9, pairing{digits:4,ttl_seconds:300,recovery:1}, apk_url.

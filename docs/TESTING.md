@@ -1,3 +1,9 @@
+# Testy 1.3.7
+
+Po `npm ci` uruchom `npm run lint` i [testy interfejsu](../e2e/README.md). Skrypt `node backendtests/apk-statistics.mjs` korzysta z wersji zależności wskazanych w katalogu Gradle sąsiedniego projektu Dart Lens. Przy niestandardowym buildzie ustaw `DART_ANDROID_CLASSES` na folder `app/tmp/kotlin-classes/release` pod katalogiem wynikowym i `DART_GRADLE_CACHE` na `caches/modules-2/files-2.1` odpowiedniego katalogu Gradle. Używaj izolowanej bazy testowej.
+
+---
+
 # Weryfikacja zmian1.3.0
 
 Celowane sprawdzenia: backendtests/pairing.mjs (PIN/TTL/race/revoke/re-pair/proof/uprawnienia/limity), migration-pairing.mjs (8→9/powtórzenie/rollback), public-access.mjs, integration.mjs, web-client.mjs oraz apk-statistics.mjs (rzeczywiste skompilowane klasy Kotlin → import → PHP). Android: OnlineRepositoryTest i localplay.*, z DART_OFFLINE_SOURCE/DART_OFFLINE_PHP ustawionymi na izolowane lokalne API; build/lint release. AppOptionsTest i test restartu kolejki obejmują nowe ryzyka. Nie uruchamiamy audytu konkurencji ani całej regresji niezwiązanych modułów.

@@ -1,3 +1,9 @@
+# PASZE DARTS · WWW/API 1.3.7 · 15.12.2026
+
+Gałąź `modernization/20261215` zawiera interfejs PASZE DARTS i API dla Dart Lens. Nadal obowiązują schema 9, formats 1, operations 2 i metrics 1. [Zakres i testy wydania](docs/RELEASE_1_3_7.md). Zmiany tej wersji czekają na wdrożenie. Publiczne pobieranie APK nadal wskazuje wydanie 1.3.6. Poniżej historia projektu.
+
+---
+
 # Dart Lens 1.3.6/code21 · 20.11.2026
 
 Android z poprawkami importu i korekty checkoutu jest dostępny dla każdej osoby mającej link. [Pobierz APK](https://drive.google.com/file/d/1cm15GqSPISJvoBNqOskej0uWZsng1NMl/view?usp=drivesdk). Panel ma przygotowaną aktualizację przycisku „Aktualne APK”. Wdrożenie WWW/API 1.3.0/schema9 na Hostido oczekuje na dostęp SSH.
