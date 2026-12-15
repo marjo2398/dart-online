@@ -1,6 +1,6 @@
 # PASZE DARTS · WWW/API 1.3.7 · 15.12.2026
 
-Gałąź `modernization/20261215` zawiera interfejs PASZE DARTS i API dla Dart Lens. Nadal obowiązują schema 9, formats 1, operations 2 i metrics 1. [Zakres i testy wydania](docs/RELEASE_1_3_7.md). [Panel produkcyjny](https://dartlens.host749284.xce.pl/) działa na wersji 1.3.7 z commitu `292677f`. W ustawieniach można pobrać [APK 1.3.7 (22)](https://drive.google.com/file/d/1kxv9LRwTBDnY-9yxnZnXDiWS4N4esUUS/view?usp=drivesdk). Poniżej historia projektu.
+Gałąź `modernization/20261215` zawiera interfejs PASZE DARTS i API dla Dart Lens. Nadal obowiązują schema 9, formats 1, operations 2 i metrics 1. [Zakres i testy wydania](docs/RELEASE_1_3_7.md). [Panel produkcyjny](https://dartlens.host749284.xce.pl/) działa na wersji 1.3.7. Od 14:06 CET frontend `df8a6e7` obsługuje cztery nowe widoki PASZE DARTS. Kod API pozostał na `292677f`. W ustawieniach można pobrać [APK 1.3.7 (22)](https://drive.google.com/file/d/1kxv9LRwTBDnY-9yxnZnXDiWS4N4esUUS/view?usp=drivesdk). Poniżej historia projektu.
 
 ---
 

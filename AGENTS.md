@@ -1,3 +1,9 @@
+# PASZE DARTS · stan na 15.12.2026
+
+Zacznij od [README](README.md), [stanu projektu](PROJECT_STATE.md) i [wydania 1.3.7](docs/RELEASE_1_3_7.md). Produkcja ma frontend `df8a6e7` i API `292677f`, schema 9. Obowiązują zasady ochrony danych i własności rozgrywki. Wpisy o wcześniejszych wydaniach poniżej są historyczne.
+
+---
+
 # Stan bieżący — kalibracja APK1.3.1/code16, 1.11.2026
 
 Przeczytaj README.md, PROJECT_STATE.md, TASK.md i docs/RELEASE_1_3_1.md. Instrukcja edytora w dart-lens/docs/CALIBRATION.md. WWW/API1.3.0/schema9 pozostaje z wdrożenia31.10; brak zmian runtime i nowego deploy w zadaniu kalibracji. Próby telefonu i screenshot nowego APK niewykonane, hardware_verified=false. Wydanie APK/dokumentów prywatne; starsze wersje poniżej są historią. Dotychczasowe zasady ochrony danych i granice zgody pozostają w mocy.

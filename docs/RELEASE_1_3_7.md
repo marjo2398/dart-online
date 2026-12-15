@@ -1,6 +1,6 @@
 # PASZE DARTS 1.3.7 · 15.12.2026
 
-Kod panelu i API wdrożony na Hostido pochodzi z commitu `292677f14697e5830f91639d0af172773a0496b8`. Względem `c34ec10` zmieniono adres APK, test pobierania i dokumentację. Wydanie zachowuje publiczny panel bez logowania, role urządzeń, CSRF, UUID komend i kontrakt X01. Brak nowej migracji względem schema 9. Serwer przejmuje punktację po jawnym udostępnieniu meczu. Archiwizacja zakończonej gry nie przekazuje sterowania.
+Pierwsze wdrożenie panelu i API na Hostido o 13:34 CET pochodzi z commitu `292677f14697e5830f91639d0af172773a0496b8`. Względem `c34ec10` zmieniono adres APK, test pobierania i dokumentację. Wydanie zachowuje publiczny panel bez logowania, role urządzeń, CSRF, UUID komend i kontrakt X01. Brak nowej migracji względem schema 9. Serwer przejmuje punktację po jawnym udostępnieniu meczu. Archiwizacja zakończonej gry nie przekazuje sterowania.
 
 ## Zmiany
 
@@ -21,3 +21,11 @@ TypeScript, build Vite 6.4.6, npm audit (0 zgłoszeń), 12 testów Chromium i pe
 Zweryfikowano SHA-256 wszystkich 18 plików na serwerze i 7 plików statycznych przez HTTPS. Kontrola SQLite przed i po wdrożeniu zwróciła `ok`. Testy produkcyjne obejmowały odczyt sesji, panelu i meczu, HTTP 304 oraz odnośnik w ustawieniach. Bez testowych zapisów do rozgrywek.
 
 Paczka `www-1.3.7-292677f.zip` ma SHA-256 `e9abf34e6c22d53c976667e95e6e0afd977edd355016a4dfb989a59bcbac57f9`. Zastępuje wcześniejszą paczkę z odnośnikiem do 1.3.6.
+
+## Aktualizacja panelu · 15.12.2026, 14:06 CET
+
+Wdrożono frontend `df8a6e79309d42cefc223e0b392639685ca3482c`. Mecze pokazują aktywne gry i historię z filtrami. Gracze mają kartę profilu z wynikami zakończonych meczów we wszystkich formatach. Statystyki zawierają wykres ostatnich 5, 10 lub 20 meczów i bilans bez decyzji administracyjnych. Połączenia oddzielają aktywne uprawnienia od historii. Kamera i widz nadal wymagają wyboru meczu.
+
+Zmieniono tylko HTML, JS, CSS i ilustrację WebP. Paczka `www-1.3.7-292677f.zip` opisuje stan sprzed tej aktualizacji. Bez nowej kopii zapasowej, zmian PHP, migracji i przebudowy APK. SHA-256 pliku `index.html` wynosi `03c5e90aefb7b1f1525fc802f32ddd63e88aca098fe2ad8e8c43bf02d7770bae`.
+
+Przeszły TypeScript, Vite, 14 testów Chromium oraz zestawy web-client, analysis, public-access i pairing. Na produkcji sprawdzono 8 plików statycznych przez HTTPS i cztery podstrony w szerokościach 320, 390, 768, 1024 i 1536 px. Test produkcyjny wykonywał wyłącznie żądania GET. Parowanie i cofanie uprawnień przetestowano na lokalnej bazie SQLite.
