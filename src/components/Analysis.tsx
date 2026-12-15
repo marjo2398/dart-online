@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Calendar, ChevronDown, Download, Layers, Settings2, UserRound } from 'lucide-react';
+import { PageTitle, PlayerSearch, averageLabel } from './DashboardUi';
+import ScoreCharts from './ScoreCharts';
 import { api, downloadAnalysis, messageFrom } from '../api';
 import type { AnalysisFilters, AnalysisMetrics, AnalysisPackage, HistoryPage, MetricRecord, Player, PlayerAnalysis } from '../types';
 import { decisionNames, phaseNames } from './MatchManagement';
@@ -6,10 +9,12 @@ import { originLabel } from '../presentation';
 import { periodStart, readFilters, readPreferences, saveFilters, usePreferences } from '../preferences';
 
 export const defaultFilters:AnalysisFilters={from:'',to:'',player_id:'',opponent:'',start:'501',in:'straight',out:'double',unit:'legs',status:'completed',recording:'all',completeness:'all',kind:'all',venue:'',equipment_id:'',q:''};
+export const allFormats: AnalysisFilters = { ...defaultFilters, start: 'all', in: 'all', out: 'all', unit: 'all' };
 const dateFormat = new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', dateStyle: 'short', timeStyle: 'short' });
-export function dateLabel(value: string) {
+const dayFormat = new Intl.DateTimeFormat('pl-PL', { timeZone: 'Europe/Warsaw', day: '2-digit', month: '2-digit', year: 'numeric' });
+export function dateLabel(value: string, format = dateFormat) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Brak daty' : dateFormat.format(date);
+  return Number.isNaN(date.getTime()) ? 'Brak daty' : format.format(date);
 }
 const number=(v:number | null, digits=2)=>v===null || v===undefined?'Brak danych':v.toLocaleString('pl-PL',{maximumFractionDigits:digits});
 
@@ -32,17 +37,14 @@ export function SummaryComparison({players}:{players:PlayerAnalysis[]}){
   return <div className="summary-comparison"><h3>Porównanie zawodników</h3><p>Źródło: wspólna historia · ten mecz. Otwarcie raportu nie zatwierdza wyniku.</p><table><thead><tr><th>Wskaźnik</th>{players.map(p=><th key={p.player.id}><a href={`#profile=${p.player.id}`}>{p.player.name}<br/><small>Otwórz profil</small></a></th>)}</tr></thead><tbody>{rows.map(([label,read])=><tr key={label}><th>{label}</th>{players.map(p=><td key={p.player.id}>{read(p.metrics)}</td>)}</tr>)}</tbody></table></div>;
 }
 
-function MetricDetails({data,onMatch}:{data:PlayerAnalysis;onMatch:(id:number)=>void}) {
+function MetricDetails({data, onMatch, compact}: {data: PlayerAnalysis; onMatch: (id: number) => void; compact?: boolean}) {
   const m=data.metrics;
   return <article className="metrics-player"><h3>{data.player.name} · #{data.player.id}</h3>
     <p>Źródło: wspólna historia serwera. Rzeczywiste pola: {m.field_visits}/{m.visits} wizyt ({m.visits?number(100*m.field_visits/m.visits)+'%':'nie dotyczy'}). Brak danych prób w {m.complete_visits-m.known_attempt_visits} pełnych wizytach.</p><MetricDefinitions/>
     <p>Próbka: {m.games} meczów ({m.confirmed} zatwierdzonych, {m.pending} oczekujących, {m.active} aktywnych), {m.scoring_games} w punktowaniu; {m.won_legs+m.lost_legs} ukończonych legów, {m.visits} wizyt i {m.darts} lotek.</p>
     <dl className="analysis-kpis"><div><dt>Średnia 3 lotek</dt><dd>{number(m.average3)}</dd></div><div><dt>Średnia 1 lotki</dt><dd>{number(m.average1)}</dd></div><div><dt>First-nine</dt><dd>{number(m.first9)}</dd><small>{m.first9_known}/{m.first9_eligible} prób gracz-leg</small></div><div><dt>Wygrane / przegrane / remisy</dt><dd>{m.wins} / {m.losses} / {m.draws}</dd></div></dl>
     <p>Administracyjne osobno: {Object.entries(m.administrative).map(([k,v])=>`${decisionNames[k as keyof typeof decisionNames] ?? k}: ${v}`).join(', ')||'0'}. Legi {m.won_legs}:{m.lost_legs}, sety {m.won_sets}:{m.lost_sets}.</p>
-    <div className="analysis-columns"><section><h4>Punktowanie</h4><Counts values={m.bands}/><p>Bust: {m.busts}; częściowe wizyty poza rozkładem: {m.partial_visits}.</p><p>Najwyższa wizyta: <RecordLink record={m.highest_visit} onMatch={onMatch}/></p><p>Najwyższy checkout: <RecordLink record={m.highest_checkout} onMatch={onMatch}/> · checkouty100+: {m.checkout_100}</p></section>
-      <section><h4>Kończenie — dwa różne mianowniki</h4><p>Jawne próby lotką: <strong>{number(m.checkout_attempt_pct)}{m.checkout_attempt_pct===null?'':'%'}</strong> ({m.attempt_wins} zakończeń / {m.attempts} zadeklarowanych prób).</p><p>Pokrycie prób w wizytach z możliwością checkoutu: <strong>{m.opportunities?String(m.known_opportunities)+"/"+String(m.opportunities):'Nie dotyczy — brak kwalifikujących wizyt'}</strong>. Jawne dane we wszystkich wizytach: {m.known_attempt_visits}/{m.complete_visits}.</p><p>Wizyty z możliwością checkoutu: <strong>{number(m.checkout_visit_pct)}{m.checkout_visit_pct===null?'':'%'}</strong> ({m.opportunity_wins}/{m.opportunities}). Możliwość zejścia nie dowodzi zamiaru.</p><p>Rzeczywiste pola: {m.field_visits}/{m.visits} wizyt. Znane pochodzenie: {m.known_source_visits}/{m.visits}. Nieznane próby i cele nie są zerem.</p></section></div>
-    <details><summary>Legi, double i sektory</summary><p>Najlepszy leg: <RecordLink record={m.best_leg} onMatch={onMatch}/> lotek · średnia wygranego lega: {number(m.average_won_leg)} lotek. Hold {m.holds}, break {m.breaks}, nieznany starter {m.unknown_starters}. Decidery {m.decider_wins}:{m.decider_losses}.</p><div className="analysis-columns"><section><h4>Długości wygranych legów (lotki)</h4><Counts values={m.leg_lengths}/></section><section><h4>Rzeczywiście trafione sektory</h4>{Object.keys(m.sectors).length?<Counts values={m.sectors}/>:<p>Brak pól — sum nie rozbijamy na lotki.</p>}</section></div>
-      <h4>Jawne próby z zadeklarowanym celem double</h4>{Object.keys(m.doubles).length?<table><thead><tr><th>Cel</th><th>Próby</th><th>Trafienia celu</th><th>Checkouty</th></tr></thead><tbody>{Object.entries(m.doubles).map(([k,v])=><tr key={k}><th>{k}</th><td>{v.attempts}</td><td>{v.hits} ({number(100*v.hits/v.attempts)}%)</td><td>{v.checkouts}</td></tr>)}</tbody></table>:<p>Brak zadeklarowanych celów i prób; samo trafione double nie dowodzi zamiaru.</p>}</details>
+    {!compact && <MetricSections data={data} onMatch={onMatch} expanded />}
     <details><summary>Rozwój w czasie — Europe/Warsaw</summary>{Object.keys(m.timeline).length>0&&<div className="trend" role="img" aria-label="Dzienne średnie trzy lotki; dokładne wartości w tabeli">{Object.entries(m.timeline).map(([day,v])=><div className="trend-column" key={day} title={`${day}: ${number(v.average3)}`}><span style={{height:`${Math.max(1,(v.average3??0)/180*140)}px`}}/><small>{day.slice(5)}</small></div>)}</div>}<table><thead><tr><th>Dzień</th><th>Mecze / W:P:R</th><th>Administracyjne</th><th>Punkty</th><th>Lotki</th><th>AVG3</th></tr></thead><tbody>{Object.entries(m.timeline).map(([day,v])=><tr key={day}><th>{day}</th><td>{v.games} / {v.wins}:{v.losses}:{v.draws}</td><td>{v.administrative}</td><td>{v.points}</td><td>{v.darts}</td><td>{number(v.average3)}</td></tr>)}</tbody></table><p>Oś słupków: średnia0–180, początek0. Bez średniej ze średnich.</p></details>
     {data.last_legs&&<details><summary>Ostatnie 10 / 50 / 100 ukończonych legów</summary><p>W obrębie aktywnych filtrów; obejmuje także przegrane legi. Kolejność: data utworzenia meczu, ID, numer lega malejąco.</p><table><thead><tr><th>Okno</th><th>Legi w próbce</th><th>Punkty / lotki</th><th>AVG3</th></tr></thead><tbody>{[10,50,100].map(n=>{const x=data.last_legs![n];return <tr key={n}><th>{n}</th><td>{x.won_legs+x.lost_legs}</td><td>{x.points}/{x.darts}</td><td>{number(x.average3)}</td></tr>;})}</tbody></table></details>}
   </article>;
@@ -88,38 +90,150 @@ function PeriodComparison({filters}:{filters:AnalysisFilters}) {
     <button className="button button-secondary" disabled={busy||!filters.player_id||!a.from||!a.to||!b.from||!b.to} onClick={async()=>{setBusy(true);setError('');try{setData(await Promise.all([api.analysis({...filters,...a}),api.analysis({...filters,...b})]));}catch(e){setError(messageFrom(e));}finally{setBusy(false);}}}>Porównaj okresy A i B</button>{error&&<p role="alert">{error}</p>}{data&&<><p>Okres A: {a.from}–{a.to}; okres B: {b.from}–{b.to}. Różne długości okresów zmieniają liczebność próbki.</p><table><thead><tr><th>Okres</th><th>Mecze / lotki</th><th>AVG3</th><th>Próby lotką %</th><th>Wizyty z możliwością %</th></tr></thead><tbody>{data.map((d,i)=>{const m=d.players[0]?.metrics;return <tr key={i}><th>{i===0?'A':'B'}</th><td>{d.sample_games} / {m?.darts??0}</td><td>{number(m?.average3??null)}</td><td>{number(m?.checkout_attempt_pct??null)}</td><td>{number(m?.checkout_visit_pct??null)}</td></tr>;})}</tbody></table></>}</details>;
 }
 
-export default function AnalysisLibrary({ players, selectedPlayer, onOpenGame, refreshKey, allHistory = false }: {
-  players: Player[]; selectedPlayer: number | null; onOpenGame: (id: number) => void; refreshKey: number; allHistory?: boolean;
+function MetricSections({ data, onMatch, expanded = false }: {
+  data: PlayerAnalysis; onMatch: (id: number) => void; expanded?: boolean;
 }) {
-  const [filters, setFilters] = useState<AnalysisFilters>(() => ({
-    ...defaultFilters,
-    ...(allHistory ? { start: 'all', in: 'all', out: 'all', unit: 'all', status: 'all' } : {}),
-    from: periodStart(readPreferences().days),
-    ...readFilters(allHistory ? 'history' : 'analysis'),
-    player_id: selectedPlayer ? String(selectedPlayer) : '',
-  }));
+  const m = data.metrics;
+  return <div className={expanded ? "analysis-columns" : "pd-metric-sections"}>
+    <details open={expanded}><summary>Punktowanie</summary><div><Counts values={m.bands}/><p>Bust: {m.busts}; częściowe wizyty poza rozkładem: {m.partial_visits}.</p><p>Najwyższa wizyta: <RecordLink record={m.highest_visit} onMatch={onMatch}/></p><p>Najwyższy checkout: <RecordLink record={m.highest_checkout} onMatch={onMatch}/> · checkouty100+: {m.checkout_100}</p></div></details>
+    <details open={expanded}><summary>Kończenie legów</summary><div><p>Jawne próby lotką: <strong>{number(m.checkout_attempt_pct)}{m.checkout_attempt_pct===null?'':'%'}</strong> ({m.attempt_wins} zakończeń / {m.attempts} zadeklarowanych prób).</p><p>Pokrycie prób w wizytach z możliwością checkoutu: <strong>{m.opportunities?String(m.known_opportunities)+"/"+String(m.opportunities):'Nie dotyczy — brak kwalifikujących wizyt'}</strong>. Jawne dane we wszystkich wizytach: {m.known_attempt_visits}/{m.complete_visits}.</p><p>Wizyty z możliwością checkoutu: <strong>{number(m.checkout_visit_pct)}{m.checkout_visit_pct===null?'':'%'}</strong> ({m.opportunity_wins}/{m.opportunities}). Możliwość zejścia nie dowodzi zamiaru.</p><p>Rzeczywiste pola: {m.field_visits}/{m.visits} wizyt. Znane pochodzenie: {m.known_source_visits}/{m.visits}. Nieznane próby i cele nie są zerem.</p>
+    <details><summary>Legi i double</summary><p>Najlepszy leg: <RecordLink record={m.best_leg} onMatch={onMatch}/> lotek · średnia wygranego lega: {number(m.average_won_leg)} lotek. Hold {m.holds}, break {m.breaks}, nieznany starter {m.unknown_starters}. Decidery {m.decider_wins}:{m.decider_losses}.</p><h4>Długości wygranych legów (lotki)</h4><Counts values={m.leg_lengths}/>
+      <h4>Jawne próby z zadeklarowanym celem double</h4>{Object.keys(m.doubles).length?<table><thead><tr><th>Cel</th><th>Próby</th><th>Trafienia celu</th><th>Checkouty</th></tr></thead><tbody>{Object.entries(m.doubles).map(([k,v])=><tr key={k}><th>{k}</th><td>{v.attempts}</td><td>{v.hits} ({number(100*v.hits/v.attempts)}%)</td><td>{v.checkouts}</td></tr>)}</tbody></table>:<p>Brak zadeklarowanych celów i prób; samo trafione double nie dowodzi zamiaru.</p>}</details></div></details>
+    <details open={expanded}><summary>Trafione sektory</summary><div>{Object.keys(m.sectors).length?<Counts values={m.sectors}/>:<p>Brak pól — sum nie rozbijamy na lotki.</p>}</div></details>
+  </div>;
+}
+
+function HistoryList({ history, onReport }: { history: HistoryPage; onReport: (id: number) => void }) {
+  if (!history.items.length) return <p className="pd-empty">Brak meczów spełniających wybrane kryteria.</p>;
+  return <table className="pd-table pd-history">
+    <thead><tr><th>Data</th><th>Format</th><th>Zawodnicy</th><th>Legi</th><th className="sr-only">Raport</th></tr></thead>
+    <tbody>{history.items.map(g => <tr key={g.id}>
+      <td><time dateTime={g.created_at} title={dateLabel(g.created_at)}>{dateLabel(g.created_at, dayFormat)}</time></td>
+      <td title={g.format_description}>{g.starting_score}{g.config.match.unit === 'sets' && ' · sety'}</td>
+      <td><strong>{g.player1.name} – {g.player2.name}</strong>
+        {g.decision && <small>{decisionNames[g.decision.kind]}</small>}
+        {g.status === 'active' && <small>{phaseNames[g.operation_state]}</small>}
+        {g.origin?.kind === 'android' && <small>{originLabel(g)}</small>}
+      </td>
+      <td><b>{g.player1.legs} : {g.player2.legs}</b>
+        {g.config.match.unit === 'sets' && <small>Sety {g.player1.sets} : {g.player2.sets}</small>}
+      </td>
+      <td><button className="pd-link" aria-label={'Raport #' + g.id} onClick={() => onReport(g.id)}>Raport <ArrowUpRight /></button></td>
+    </tr>)}</tbody>
+  </table>;
+}
+
+function QuickFilters({ value, players, apply }: {
+  value: AnalysisFilters; players: Player[]; apply: (next: AnalysisFilters) => void;
+}) {
+  const periods = [0, 7, 30, 90, 365];
+  const period = value.to ? undefined : periods.find(days => periodStart(days) === value.from);
+  const preset = ['all', '301', '501', '701', '901'].includes(value.start) &&
+    value.in === 'all' && value.out === 'all' && value.unit === 'all';
+  return <>
+    <label className="pd-select"><UserRound />
+      <select aria-label="Gracz" value={value.player_id} onChange={e => apply({ ...value, player_id: e.target.value })}>
+        <option value="">Wszyscy gracze</option>
+        {players.filter(p => !p.merged_into || String(p.id) === value.player_id).map(p =>
+          <option value={p.id} key={p.id}>{p.name}{p.archived ? ' (archiwum)' : ''}</option>)}
+      </select><ChevronDown />
+    </label>
+    <label className="pd-select"><Calendar />
+      <select aria-label="Okres" value={period ?? 'custom'} onChange={e => apply({ ...value, from: periodStart(Number(e.target.value)), to: '' })}>
+        {period == null && <option value="custom" disabled>Własne daty</option>}
+        {periods.map(days => <option value={days} key={days}>{days ? 'Ostatnie ' + days + ' dni' : 'Cały okres'}</option>)}
+      </select><ChevronDown />
+    </label>
+    <label className="pd-select"><Layers />
+      <select aria-label="Format gry" value={preset ? value.start : 'custom'}
+        onChange={e => apply({ ...value, in: 'all', out: 'all', unit: 'all', start: e.target.value })}>
+        {!preset && <option value="custom" disabled>{value.start === 'all' ? 'Własne zasady' : value.start + ' · własne zasady'}</option>}
+        <option value="all">Wszystkie formaty</option>
+        {[301, 501, 701, 901].map(n => <option key={n}>{n}</option>)}
+      </select><ChevronDown />
+    </label>
+  </>;
+}
+
+function Comparison({ players, select }: { players: PlayerAnalysis[]; select: (id: number) => void }) {
+  return <div className="table-scroll">
+    <table className="pd-table"><thead><tr><th>Gracz</th><th>Średnia 3</th><th>Wygrane</th><th>Mecze</th><th>Najwyższe zejście</th><th>180</th></tr></thead>
+      <tbody>{players.map(({ player, metrics: m }) => <tr key={player.id}>
+        <td><button className="pd-link" onClick={() => select(player.id)}>{player.name}<ArrowUpRight /></button></td>
+        <td>{averageLabel(m.average3)}</td><td>{m.wins}</td><td>{m.games}</td>
+        <td>{m.highest_checkout?.value ?? '—'}</td><td>{m.complete_visits ? m.bands['180'] : '—'}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+export default function AnalysisLibrary({ selectedPlayer, defaultPlayer, onOpenGame, allHistory = false }: {
+  selectedPlayer?: number | null; defaultPlayer?: number; onOpenGame: (id: number) => void; allHistory?: boolean;
+}) {
+  const storageKey = allHistory ? 'history' : 'analysis';
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [filters, setFilters] = useState<AnalysisFilters>(() => {
+    // A profile links to the same all-time sample as its summary card.
+    if (selectedPlayer !== undefined) return { ...allFormats, player_id: selectedPlayer ? String(selectedPlayer) : '' };
+    return {
+      ...allFormats,
+      player_id: defaultPlayer ? String(defaultPlayer) : '',
+      from: periodStart(readPreferences().days),
+      ...readFilters(storageKey),
+    };
+  });
   const [draft, setDraft] = useState(filters);
+  const [showFilters, setShowFilters] = useState(false);
+  const [search, setSearch] = useState(filters.q);
   const [data, setData] = useState<AnalysisPackage | null>(null);
   const [history, setHistory] = useState<HistoryPage | null>(null);
+  const [latest, setLatest] = useState<HistoryPage['items']>([]);
   const [report, setReport] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [analysisError, setAnalysisError] = useState('');
   const [historyError, setHistoryError] = useState('');
   const [stack, setStack] = useState(['']);
-  useEffect(() => { setStack(['']); }, [refreshKey]);
   const cursor = stack[stack.length - 1];
   const busy = (!data && !analysisError) || (!history && !historyError);
+  const comparison = !filters.player_id;
+  const advanced = Object.keys(filters).some(key =>
+    !(allHistory ? ['q'] : ['player_id', 'from', 'to', 'start', 'in', 'out', 'unit']).includes(key) && filters[key] !== allFormats[key]);
+
+  useEffect(() => {
+    let live = true;
+    api.profiles().then(result => { if (live) setPlayers(result.players); })
+      .catch(e => { if (live) setError(messageFrom(e)); });
+    return () => { live = false; };
+  }, []);
+
+  const apply = useCallback((next: AnalysisFilters) => {
+    setFilters(next);
+    setDraft(next);
+    setStack(['']);
+    setSearch(next.q);
+    setShowFilters(false);
+    setError('');
+    try { saveFilters(storageKey, next); }
+    catch { setError('Filtry zastosowano, ale nie zapisano preferencji przeglądarki.'); }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!allHistory || showFilters || search === filters.q) return;
+    const timer = setTimeout(() => apply({ ...filters, q: search }), 300);
+    return () => clearTimeout(timer);
+  }, [allHistory, apply, filters, search, showFilters]);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     setData(null);
+    setLatest([]);
     setAnalysisError('');
     api.analysis(filters, signal).then(result => {
       if (!signal.aborted) setData(result);
     }).catch(e => { if (!signal.aborted) setAnalysisError(messageFrom(e)); });
     return () => controller.abort();
-  }, [filters, refreshKey]);
+  }, [filters]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -127,18 +241,75 @@ export default function AnalysisLibrary({ players, selectedPlayer, onOpenGame, r
     setHistory(null);
     setHistoryError('');
     api.history(filters, cursor, signal).then(result => {
-      if (!signal.aborted) setHistory(result);
+      if (signal.aborted) return;
+      setHistory(result);
+      if (!cursor) setLatest(result.items);
     }).catch(e => { if (!signal.aborted) setHistoryError(messageFrom(e)); });
     return () => controller.abort();
-  }, [filters, cursor, refreshKey]);
+  }, [filters, cursor]);
 
-  if(report!==null)return <MatchReport id={report} onBack={()=>setReport(null)} onOpen={onOpenGame}/>;
-  return <section className="panel analysis-library"><h2>Historia i analiza {selectedPlayer?`profilu #${selectedPlayer}`:'graczy'}</h2><form className="no-print" onSubmit={e=>{e.preventDefault();setStack(['']);setFilters({...draft});setError('');try{saveFilters(allHistory?'history':'analysis',draft);}catch{setError('Filtry zastosowano, ale nie zapisano preferencji przeglądarki.');}}}><Filters value={draft} onChange={setDraft} players={players}/><button className="button button-primary" disabled={busy}>Zastosuj filtry</button></form>
-    <p className="active-filters">Aktywne filtry: {Object.entries(filters).filter(([,v])=>v!==''&&v!=='all').map(([k,v])=>`${k}=${v}`).join(' · ')}. Dni w Europe/Warsaw.</p><p>Sposób zapisu kwalifikuje mecze zawierające taki wpis; analiza uwzględnia ich cały obowiązujący przebieg. Przy zmianie filtrów lista zaczyna się od pierwszej strony.</p>
+  const reportFrame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (report !== null) reportFrame.current?.focus();
+  }, [report]);
+
+  if (report !== null) return <div ref={reportFrame} tabIndex={-1} className="pd-report-frame" aria-label="Raport meczu" role="region">
+    <MatchReport id={report} onBack={() => setReport(null)} onOpen={onOpenGame} />
+  </div>;
+  const paging = history && <div className="pd-paging">
+    {stack.length > 1 && <button className="pd-link" onClick={() => setStack(s => s.slice(0, -1))}>Poprzednia strona</button>}
+    {(stack.length > 1 || history.next_cursor) && <span>Strona {stack.length}</span>}
+    {history.next_cursor && <button className="pd-link" onClick={() => setStack(s => [...s, history.next_cursor!])}>Następna strona</button>}
+    <button className="pd-link" onClick={() => apply({ ...filters })}>Odśwież od początku</button>
+  </div>;
+  const matches = history && <><HistoryList history={history} onReport={setReport} />{paging}</>;
+  const player = data?.players[0];
+  return <section className={'pd-library' + (allHistory ? ' pd-archive' : '')}>
+    {!allHistory && <PageTitle title="Statystyki">
+      <details className="pd-export"><summary className="pd-primary"><Download />Eksportuj<ChevronDown /></summary>
+        <ExportButtons filters={filters} />
+      </details>
+    </PageTitle>}
+    <div className="pd-filters">
+      {allHistory ? <><h2>Historia meczów</h2><PlayerSearch value={search} onChange={q => {
+        setSearch(q);
+        if (showFilters) setDraft({ ...draft, q });
+      }} /></> : <QuickFilters value={filters} players={players} apply={apply} />}
+      <button className="pd-outline" aria-expanded={showFilters} onClick={() => {
+        setDraft({ ...filters, q: search }); setShowFilters(!showFilters);
+      }}><Settings2 />Filtry{advanced && ' •'}</button>
+      {!allHistory && <button className="pd-link" onClick={() => apply({
+        ...filters, player_id: comparison ? String(player?.player.id ?? players[0]?.id ?? '') : '',
+      })} disabled={comparison && players.length === 0}>{comparison ? 'Wyniki gracza' : 'Porównaj graczy'} <ArrowUpRight /></button>}
+    </div>
+    {showFilters && <form className="pd-advanced" onSubmit={event => { event.preventDefault(); apply({ ...draft }); }}>
+      <Filters value={draft} onChange={setDraft} players={players} />
+      <button className="button button-primary">Zastosuj filtry</button>
+      <button className="button button-secondary" type="button" onClick={() => apply({ ...allFormats })}>Wyczyść filtry</button>
+    </form>}
     {error && <p role="alert">{error}</p>}
     {analysisError && <p role="alert">Statystyki · {analysisError}</p>}
     {historyError && <p role="alert">Historia · {historyError}</p>}
-    {busy && <p role="status">Odczytywanie danych…</p>}{data&&<><p>{data.policy}</p><p>Wybrano {data.sample_games} meczów. Reguły: {Object.entries(data.rule_groups).map(([r,n])=>`${r}: ${n}`).join(' · ')||'Brak danych'}.</p>{data.mixed_rules&&<p className="sync-warning">Mieszanka zasad — te wyniki nie są jednorodną próbką. Zawęź filtry przed porównaniem.</p>}<ExportButtons filters={filters}/>{data.players.length===0?<p>Brak danych dla tego zestawu filtrów. Zero nie zastępuje braku próby.</p>:data.players.map(p=><MetricDetails key={p.player.id} data={p} onMatch={setReport}/>)}<PeriodComparison filters={filters}/></>}
-    <h3>Stronicowana historia</h3>{history&&<><div className="table-scroll"><table><thead><tr><th>Mecz / Warszawa</th><th>Uczestnicy</th><th>Faktyczne legi / sety</th><th>Status</th><th>Raport</th></tr></thead><tbody>{history.items.map(g=><tr key={g.id}><th>#{g.id}<br/>{dateLabel(g.created_at)}</th><td>{g.player1.name} — {g.player2.name}<br/>{g.format_description}</td><td>{g.player1.legs}:{g.player2.legs} / {g.player1.sets}:{g.player2.sets}</td><td>{phaseNames[g.operation_state]}{g.decision?` · ${decisionNames[g.decision.kind]}`:''}<br/><small>{originLabel(g)}</small></td><td><button className="button button-secondary" onClick={()=>setReport(g.id)}>Raport #{g.id}</button></td></tr>)}</tbody></table></div><div className="secondary-controls"><button className="button button-secondary" disabled={stack.length<2||busy} onClick={()=>setStack(s=>s.slice(0,-1))}>Poprzednia strona</button><span>Strona {stack.length}</span><button className="button button-secondary" disabled={!history.next_cursor||busy} onClick={()=>setStack(s=>[...s,history.next_cursor!])}>Następna strona</button><button className="button button-secondary" onClick={()=>{setStack(['']);setFilters({...filters});}}>Odśwież od początku</button></div></>}
+    {busy && <p role="status">Odczytywanie danych…</p>}
+    {allHistory && matches}
+    {!allHistory && data && (comparison
+      ? data.players.length ? <Comparison players={data.players} select={id => apply({ ...filters, player_id: String(id) })} />
+        : <p className="pd-empty">Brak meczów dla tych filtrów.</p>
+      : <>
+        <ScoreCharts metrics={player?.metrics} latest={latest} aliases={data.aliases}
+          playerId={player?.player.id ?? Number(filters.player_id)} onMatch={setReport} />
+        {player && <MetricSections data={player} onMatch={setReport} />}
+      </>)}
+    {data && <details className="pd-more analysis-library">
+      <summary>{allHistory ? 'Analiza i eksport historii' : 'Szczegóły analizy i porównanie okresów'}</summary>
+      <p className="active-filters">Aktywne filtry · {Object.entries(filters).filter(([,v])=>v!==''&&v!=='all').map(([k,v])=>k+'='+v).join(' · ')}. Dni w Europe/Warsaw.</p>
+      <p>{data.policy}</p>
+      <p>Liczba meczów {data.sample_games}. Reguły · {Object.entries(data.rule_groups).map(([r,n])=>r+' × '+n).join(' · ') || 'Brak danych'}.</p>
+      {data.mixed_rules && <p className="sync-warning">Wyniki obejmują różne zasady gry. Zawęź filtry przed porównaniem.</p>}
+      {allHistory && <ExportButtons filters={filters} />}
+      {data.players.map(p => <MetricDetails key={p.player.id} data={p} onMatch={setReport} compact={!allHistory && !comparison} />)}
+      <PeriodComparison filters={filters} />
+    </details>}
+    {!allHistory && <details className="pd-more"><summary>Historia meczów</summary>{matches}</details>}
   </section>;
 }

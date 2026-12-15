@@ -26,9 +26,14 @@ test('public start and navigation without login', async ({ page, localUrl }, inf
   await page.screenshot({ path: info.outputPath('home.png'), fullPage: true });
   const nav = page.getByRole('navigation', { name: 'Nawigacja aplikacji' });
   await nav.getByRole('button', { name: 'Mecze' }).click();
-  await expect(page.getByRole('heading', { name: 'Wznów grę' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Aktywne mecze' })).toBeVisible();
+  await expect(page.getByText('Brak meczów spełniających wybrane kryteria.')).toBeVisible();
+  await nav.getByRole('button', { name: 'Gracze' }).click();
+  await expect(page.getByText('Brak graczy w tym widoku.')).toBeVisible();
+  await nav.getByRole('button', { name: 'Statystyki' }).click();
+  await expect(page.getByText('Brak meczów dla tych filtrów.')).toBeVisible();
   await nav.getByRole('button', { name: 'Połączenia', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Połączenia z APK' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Połączenia', exact: true })).toBeVisible();
   expect(errors).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -38,9 +43,13 @@ test('create profiles and start a game through the real API', async ({ page, loc
   const nav = page.getByRole('navigation', { name: 'Nawigacja aplikacji' });
   await nav.getByRole('button', { name: 'Gracze' }).click();
   for (const name of ['Alicja E2E', 'Bartosz E2E']) {
+    await page.getByRole('button', { name: 'Dodaj gracza' }).click();
     await page.getByLabel('Nowy zawodnik', { exact: true }).fill(name);
     await page.getByRole('button', { name: 'Dodaj profil', exact: true }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Edytuj profil' }).click();
     await expect(page.getByLabel('Nazwa wyświetlana', { exact: true })).toHaveValue(name);
+    await page.getByRole('button', { name: 'Anuluj', exact: true }).click();
   }
   await nav.getByRole('button', {name:'Start'}).click();
   await page.getByRole('button',{name:'301',exact:true}).click();
@@ -106,7 +115,7 @@ async function createMatch(page: Page, localUrl: string) {
     const response = await request.post(endpoint(action), {
       headers: { 'X-CSRF-Token': session.data.csrf_token, 'X-Dart-Client': 'public-web',
         'X-Dart-Formats': '1', 'X-Dart-Operations': '2' },
-      data: { ...values, command_id: crypto.randomUUID(), expected_revision: 0 },
+      data: { expected_revision: 0, ...values, command_id: crypto.randomUUID() },
     });
     expect(response.status()).toBe(200);
     return (await response.json()).data;
@@ -114,7 +123,7 @@ async function createMatch(page: Page, localUrl: string) {
   const first = await post('player-create', { name: 'Alicja' });
   const second = await post('player-create', { name: 'Bartosz' });
   const match = await post('game-create', { player1_id: first.id, player2_id: second.id, starting_score: 301, legs_to_win: 1 });
-  return { match, first, post };
+  return { match, first, second, post };
 }
 
 test('stopping voice input discards a late result without changing the score', async ({ page, localUrl }) => {
@@ -185,4 +194,90 @@ test('paging history leaves the statistics for the selected filters intact', asy
   await page.getByRole('button', { name: 'Odśwież od początku' }).click();
   await expect(page.getByText('Strona 1', { exact: true })).toBeVisible();
   await expect.poll(() => summaries).toBe(2);
+});
+
+test('dashboard pages show real results, history, profile filters and pairing', async ({ page, localUrl }, info) => {
+  const { match, first, second, post } = await createMatch(page, localUrl);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const game = () => post('game-create', {
+    player1_id: first.id, player2_id: second.id, starting_score: 301, legs_to_win: 1,
+  });
+  const capture = async (name: string) => {
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: info.outputPath(name + '.png'), fullPage: true });
+    const viewport = page.viewportSize()!;
+    for (const width of [viewport.width, info.project.name === 'mobile' ? 320 : 820]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ' ' + width).toBe(true);
+    }
+    await page.setViewportSize(viewport);
+  };
+  for (let i = 0; i < 6; i++) {
+    const current = i ? await game() : match;
+    const scores = i % 3 === 0 ? [180, 60, 121] : [100, 60, 80, 60, 121];
+    for (const [revision, score] of scores.entries()) {
+      await post('visit-create', {
+        game_id: current.game.id, player_id: revision % 2 ? second.id : first.id, score,
+        darts_used: 3, double_confirmed: score === 121, expected_revision: revision,
+      });
+    }
+  }
+  await post('game-pause', { game_id: (await game()).game.id });
+  await game();
+  await page.goto(localUrl);
+  const nav = page.getByRole('navigation');
+  await nav.getByRole('button', { name: 'Mecze' }).click();
+  await expect(page.locator('.pd-card')).toHaveCount(2);
+  await expect(page.locator('.pd-hold')).toHaveCount(1);
+  await expect(page.locator('.pd-history tbody tr')).toHaveCount(6);
+  await capture('games');
+  await page.getByRole('button', { name: 'Filtry' }).click();
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('paused');
+  await page.getByRole('button', { name: 'Zastosuj filtry' }).click();
+  await expect(page.locator('.pd-history tbody tr')).toHaveCount(1);
+  await page.getByRole('button', { name: /Raport #/ }).first().click();
+  await page.getByRole('button', { name: 'Wróć z raportu' }).click();
+  await nav.getByRole('button', { name: 'Gracze' }).click();
+  await page.getByRole('button', { name: 'Alicja' }).click();
+  await expect(page.locator('.pd-profile dd').first()).toHaveText('6');
+  await capture('players');
+  await page.getByRole('searchbox').fill('bart');
+  await expect(page.locator('.pd-profile h2')).toHaveText('Bartosz');
+  await page.getByRole('searchbox').clear();
+  await page.getByRole('button', { name: 'Alicja' }).click();
+  await page.getByRole('button', { name: 'Pełne statystyki' }).click();
+  await expect(page.locator('.pd-plot button')).toHaveCount(6);
+  await expect(page.locator('.pd-stats-numbers dd')).toHaveText(['112,88', '6 / 6', '121', '2']);
+  await capture('stats');
+  await expect(page.locator('.pd-plot button').first()).toHaveAttribute('aria-label', /150,50/);
+  await page.locator('.pd-plot button').first().click();
+  await expect(page.locator('.analysis-report h3').first()).toContainText('Alicja');
+  await page.getByRole('button', { name: 'Wróć z raportu' }).click();
+  await page.getByText('Eksportuj', { exact: true }).click();
+  await expect(page.locator('.pd-export button')).toHaveCount(4);
+  await page.getByText('Eksportuj', { exact: true }).click();
+  await page.getByLabel('Zakres wykresu').selectOption('5');
+  await expect(page.locator('.pd-plot button')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Porównaj graczy' }).click();
+  await expect(page.locator('.pd-library .pd-table').first().locator('tbody tr')).toHaveCount(2);
+  await nav.getByRole('button', { name: 'Połączenia', exact: true }).click();
+  await expect(page.getByText('Brak urządzeń z aktywnym dostępem.')).toBeVisible();
+  await expect(page.getByLabel('Rola').locator('option')).toHaveCount(1);
+  await capture('connections');
+  await page.getByRole('button', { name: 'Wygeneruj PIN' }).click();
+  const pin = page.locator('.pair-code strong');
+  await expect(pin).toHaveText(/^\d{4}$/);
+  const joined = await page.request.post(localUrl + 'api/index.php?action=device-join', {
+    data: { code: await pin.innerText(), device_name: 'Telefon E2E', join_id: crypto.randomUUID() },
+  });
+  expect(joined.status()).toBe(200);
+  await page.getByRole('button', { name: 'Odśwież listę' }).click();
+  await expect(page.locator('.pd-devices')).toContainText('Telefon E2E');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Cofnij dostęp' }).click();
+  await expect(page.getByText('Brak urządzeń z aktywnym dostępem.')).toBeVisible();
+  await page.getByRole('button', { name: 'Historia dostępu' }).click();
+  await expect(page.locator('.pd-devices')).toContainText('Cofnięty');
+  expect(errors).toEqual([]);
 });

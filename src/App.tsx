@@ -1,9 +1,10 @@
 import { Activity, ChevronLeft, ChevronRight, Globe, Monitor, Smartphone } from 'lucide-react';
 import { Brand, RouteHint } from './components/Brand';
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, LoaderCircle, Play, Plus, RotateCcw, Target, Trash2, Settings2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, LoaderCircle, Play, Plus, Target, Settings2 } from 'lucide-react';
 import { api, messageFrom } from './api';
-import { originLabel } from './presentation';
+import Matches from './components/Matches';
+import AnalysisLibrary from './components/Analysis';
 import DartGame from './components/DartGame';
 import Devices from './components/Devices';
 import AppSettings from './components/AppSettings';
@@ -11,19 +12,9 @@ import GameSetup from './components/GameSetup';
 import Profiles from './components/Profiles';
 import { phaseNames } from './components/MatchManagement';
 import WriteStatus, { useWriteState } from './components/WriteStatus';
-import type { DashboardData, GameSnapshot, GameSummary } from './types';
+import type { DashboardData, GameSnapshot } from './types';
 
 type Page = 'stats' | 'home' | 'setup' | 'games' | 'profiles' | 'connections' | 'settings';
-function GameCard({ game, busy, onResume, onDelete }: { game: GameSummary; busy: boolean; onResume: (id: number) => Promise<void>; onDelete: (id: number) => Promise<void> }) {
-  return <article className="game-card">
-    <div className="game-card-score"><div><strong>{game.player1.name}</strong><span>{game.player1.remaining}</span></div>
-      <b>{game.config.match.unit === 'sets' ? game.player1.sets : game.player1.legs} : {game.config.match.unit === 'sets' ? game.player2.sets : game.player2.legs}<small>{game.config.match.unit === 'sets' ? 'sety' : 'legi'}</small></b>
-      <div><strong>{game.player2.name}</strong><span>{game.player2.remaining}</span></div></div>
-    <div className="game-card-meta"><span>{game.format_description}</span><span>{phaseNames[game.operation_state]} · leg {game.current_leg} · {game.visit_count} wizyt</span><span>{originLabel(game)}</span></div>
-    <div className="game-card-actions"><button className="button button-primary" disabled={busy} onClick={() => onResume(game.id)}><RotateCcw aria-hidden="true" />{game.origin?.read_only ? 'Otwórz archiwum' : 'Wznów'}</button>
-      <button className="button button-danger-ghost button-icon" disabled={busy || game.visit_count > 0 || game.origin?.read_only} onClick={() => onDelete(game.id)} title="Usuń wyłącznie pusty mecz" aria-label={`Usuń pusty mecz ${game.player1.name} kontra ${game.player2.name}`}><Trash2 aria-hidden="true" /></button></div>
-  </article>;
-}
 export default function App() {
   const [start,setStart] = useState(501);
   const [tv,setTv] = useState(false);
@@ -32,6 +23,7 @@ export default function App() {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [currentGame, setCurrentGame] = useState<GameSnapshot | null>(null);
   const [page, setPage] = useState<Page>('home');
+  const [statsPlayer, setStatsPlayer] = useState<number | null>();
   const [profile,setProfile]=useState<number|null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,7 +76,13 @@ export default function App() {
     if (!window.confirm('Usunąć pusty mecz? Historia zapisanych wizyt jest chroniona.')) return Promise.resolve();
     return locked(async () => { const game = await api.game(id); await api.deleteGame(id, game.game.revision); await refreshDashboard(); });
   };
-  const navigate = (next: Page) => { setPage(next); setError(null); void locked(refreshDashboard); };
+  const navigate = (next: Page, playerId?: number | null) => {
+    if (next === 'stats') setStatsPlayer(playerId);
+    setPage(next);
+    setError(null);
+    window.scrollTo(0, 0);
+    void locked(refreshDashboard);
+  };
   const exitGame = async () => { setTv(false); navigationRef.current++; await refreshDashboard(); window.history.replaceState(null, '', window.location.pathname + window.location.search); setCurrentGame(null); setPage('games'); };
   const resume = dashboard?.active_games[0];
   useEffect(() => {
@@ -116,6 +114,13 @@ export default function App() {
   const offset = choices.indexOf(start);
   const shift = (delta:number) => setStart(choices[(choices.indexOf(start)+delta+3)%3]);
   const home = page==='home';
+  const subpage = !home && page !== 'setup' && page !== 'settings';
+  const footer = (
+    <footer className="pd-footer"><span><Globe/>Panel publiczny · Bez logowania</span>
+      {resume && <button onClick={()=>openGame(resume.id,true)} disabled={busy}><Monitor/>Tryb TV</button>}
+      <button onClick={()=>navigate('connections')}><Smartphone/>Połącz telefon</button>
+    </footer>
+  );
   const labels = {home:'Start', games:'Mecze', profiles:'Gracze', stats:'Statystyki', connections:'Połączenia'};
   const live = preview?.game.id===resume?.id && preview?.game.status==='active' ? preview : null;
   const game = live?.game ?? resume;
@@ -128,7 +133,7 @@ export default function App() {
       <span className="pd-online">{error?'Sprawdź połączenie':'Online'}</span>
       <button aria-label="Ustawienia aplikacji" onClick={()=>navigate('settings')}><Settings2/></button>
     </header>
-    <div className={home?'pd-home':'dashboard-layout'}>{errorNotice}<WriteStatus compact={home} onRecovered={refreshDashboard} onAuthError={e => setError(messageFrom(e))} />
+    <div className={home ? 'pd-home' : subpage ? 'pd-pages' : 'dashboard-layout'}>{errorNotice}<WriteStatus compact={home || subpage} onRecovered={refreshDashboard} onAuthError={e => setError(messageFrom(e))} />
       {home && <>
         <section className="pd-hero">
           <div className="pd-picker">
@@ -159,18 +164,17 @@ export default function App() {
             <button className="pd-resume" disabled={writesBlocked} onClick={()=>openGame(game.id)}><Play/>Wznów mecz</button>
           </article> : <p className="muted">Brak aktywnych meczów. Wybierz graczy, by rozpocząć.</p>}
         </section>
-        <footer className="pd-footer"><span><Globe/>Panel publiczny · Bez logowania</span>
-          {game && <button onClick={()=>openGame(game.id,true)} disabled={busy}><Monitor/>Tryb TV</button>}
-          <button onClick={()=>navigate('connections')}><Smartphone/>Połącz telefon</button>
-        </footer>
       </>}
-      {page==='stats' && <Profiles view="stats" refreshDashboard={refreshDashboard} onOpenGame={openGame}/>}
-      {page!=='setup'&&!home&&<button className="button button-primary pd-new" onClick={()=>navigate('setup')}><Plus/>Nowa gra</button>}
+      {page === 'stats' && <AnalysisLibrary selectedPlayer={statsPlayer} onOpenGame={openGame}
+        defaultPlayer={dashboard.history.find(g => !g.decision)?.player1.id ?? dashboard.players[0]?.id} />}
+      {page === 'settings' && <button className="button button-primary pd-new" onClick={()=>navigate('setup')}><Plus/>Nowa gra</button>}
       {page === 'setup' && <><button className="button button-ghost back-link" onClick={() => navigate('home')}><ArrowLeft />Start</button>{dashboard.players.length < 2 && <section className="panel"><p>Do nowej gry potrzebujesz dwóch aktywnych profili.</p><button className="button button-primary" onClick={() => navigate('profiles')}>Dodaj graczy</button></section>}<GameSetup start={start} players={dashboard.players} templates={dashboard.templates} busy={writesBlocked} run={locked} onCreated={openSnapshot} refresh={refreshDashboard} /></>}
-      {page === 'games' && <><section className="panel"><div className="section-heading"><h2>Wznów grę</h2><span className="counter">{dashboard.active_games.length}</span></div>{dashboard.active_games.length ? <div className="game-list">{dashboard.active_games.map(game => <GameCard key={game.id} game={game} busy={writesBlocked} onResume={openGame} onDelete={deleteGame} />)}</div> : <p className="muted">Brak aktywnych meczów. Zakończone znajdziesz w historii poniżej.</p>}</section><Profiles view="history" refreshDashboard={refreshDashboard} onOpenGame={openGame} /></>}
-      {page === 'profiles' && <Profiles initialSelected={profile} refreshDashboard={refreshDashboard} onOpenGame={openGame} />}
+      {page === 'games' && <Matches games={dashboard.active_games} busy={writesBlocked} onNew={() => navigate('setup')} onOpen={openGame} onDelete={deleteGame} />}
+      {page === 'profiles' && <Profiles initialSelected={profile} refreshDashboard={refreshDashboard}
+        onStatistics={id => navigate('stats', id)} />}
       {page === 'settings' && <AppSettings/>}
-      {page === 'connections' && <><section className="panel"><h1>Połączenia z APK</h1><p>Przeglądarka działa publicznie. APK i urządzenia nadal wymagają własnej autoryzacji lub kodu z odpowiednią rolą. Kamera wyłącznie proponuje wynik.</p><p>Udostępnij mecz na telefonie i potwierdź przekazanie prowadzenia serwerowi. Synchronizacja zakończonego archiwum udostępnia historię do odczytu.</p></section><Devices /></>}
+      {page === 'connections' && <Devices />}
     </div>
+    {(home || subpage) && footer}
   </main>;
 }

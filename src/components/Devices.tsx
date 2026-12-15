@@ -1,28 +1,67 @@
 import { useEffect, useState } from 'react';
+import { ArrowUpRight, ChevronDown, Clock, KeyRound, Smartphone } from 'lucide-react';
+import { PageTitle } from './DashboardUi';
 import { api, messageFrom } from '../api';
 import type { Device, MatchPermission } from '../types';
 import { useWriteState } from './WriteStatus';
 
+const permissionLabels: Record<MatchPermission, string> = {
+  score: 'Zapis wyniku i zatwierdzanie propozycji',
+  correct_last: 'Cofanie i korekta ostatniego zapisu',
+  history: 'Korekta wcześniejszej historii',
+  pause: 'Pauza i wznowienie',
+  adjudicate: 'Rozstrzygnięcia administracyjne',
+  confirm: 'Zatwierdzenie wyniku',
+  reopen: 'Ponowne otwarcie wyniku',
+};
+const roles = { operator: 'Operator', camera: 'Kamera', viewer: 'Widz' };
+
 export default function Devices({ gameId = null }: { gameId?: number | null }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(gameId === null);
+  const [loading, setLoading] = useState(true);
   const [devices, setDevices] = useState<Device[]>([]);
   const [role, setRole] = useState<Device['role']>('operator');
   const [hours, setHours] = useState(24);
   const [permissions, setPermissions] = useState<MatchPermission[]>(['score','correct_last']);
-  const permissionLabels: Record<MatchPermission,string> = { score:'Zapis wyniku i zatwierdzanie propozycji',correct_last:'Cofanie i korekta ostatniego zapisu',history:'Korekta wcześniejszej historii',pause:'Pauza i wznowienie',adjudicate:'Rozstrzygnięcia administracyjne',confirm:'Zatwierdzenie wyniku',reopen:'Ponowne otwarcie wyniku' };
-  const [code, setCode] = useState('');
-  const [deadline,setDeadline]=useState(0);const [clock,setClock]=useState(Date.now());const [history,setHistory]=useState(false);
-  const [pairingSession]=useState(()=>{const key=`dart-lens.pairing-slot.${gameId??'all'}`;let id=sessionStorage.getItem(key);if(!id){id=crypto.randomUUID();sessionStorage.setItem(key,id);}return id;});
+  const [grant, setGrant] = useState<{ code: string; role: Device['role']; hours: number; deadline: number }>();
+  const deadline = grant?.deadline ?? 0;
+  const [clock, setClock] = useState(Date.now);
+  const [history, setHistory] = useState(false);
+  const [pairingSession] = useState(() => {
+    const key = 'dart-lens.pairing-slot.' + (gameId ?? 'all');
+    try {
+      const current = sessionStorage.getItem(key);
+      if (current) return current;
+      const id = crypto.randomUUID();
+      sessionStorage.setItem(key, id);
+      return id;
+    } catch {
+      return null;
+    }
+  });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const writeState = useWriteState();
   const disabled = busy || writeState === 'pending' || writeState === 'unknown';
-  useEffect(()=>{if(!open)return;const timer=setInterval(()=>setClock(Date.now()),1000);return()=>clearInterval(timer);},[open]);
-  const refresh = async () => setDevices((await api.devices()).devices);
+  useEffect(() => {
+    if (!open) return;
+    const now = Date.now();
+    const expiry = Math.min(...devices.filter(d => !d.revoked && d.expires_at * 1000 > now).map(d => d.expires_at * 1000));
+    const next = Math.min(deadline > now ? Math.min(1000, deadline - now) : Infinity, expiry - now);
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setClock(Date.now()), Math.min(next, 2147483647));
+    return () => clearTimeout(timer);
+  }, [open, clock, deadline, devices]);
+  const refresh = async () => {
+    setDevices((await api.devices()).devices);
+    setClock(Date.now());
+  };
   useEffect(() => {
     if (!open) return;
     let active = true;
-    api.devices().then(result => { if (active) setDevices(result.devices); }).catch(e => { if (active) setError(messageFrom(e)); });
+    setLoading(true); setClock(Date.now());
+    api.devices().then(result => { if (active) { setDevices(result.devices); setClock(Date.now()); } }).catch(e => { if (active) setError(messageFrom(e)); })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [open, gameId]);
   const run = async (operation: () => Promise<void>) => {
@@ -30,35 +69,109 @@ export default function Devices({ gameId = null }: { gameId?: number | null }) {
     setBusy(true); setError('');
     try { await operation(); } catch (e) { setError(messageFrom(e)); } finally { setBusy(false); }
   };
-  return <section className="panel device-panel">
-    <button type="button" className="button button-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>Dołącz APK i zarządzaj urządzeniami</button>
+  const standalone = gameId === null;
+  const displayed = devices.filter(d => history === (d.revoked || d.expires_at * 1000 <= clock));
+  const remaining = Math.max(0, Math.ceil((deadline - clock) / 1000));
+  const generate = () => run(async () => {
+    if (!pairingSession) return;
+    const result = await api.pairCode(role, gameId, hours, role === 'operator' ? permissions : [], pairingSession);
+    const now = Date.now();
+    setClock(now);
+    setGrant({ code: result.code, role, hours, deadline: now + Math.max(0, result.expires_at - result.server_time) * 1000 });
+  });
+  const revoke = (device: Device) => {
+    if (window.confirm('Cofnąć dostęp urządzenia „' + device.name + '”?')) {
+      void run(async () => { await api.revoke(device.id); await refresh(); });
+    }
+  };
+
+  return <section className={standalone ? 'pd-connections' : 'panel device-panel'}>
+    {standalone ? <PageTitle title="Połączenia" /> :
+      <button type="button" className="button button-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Dołącz APK i zarządzaj urządzeniami
+      </button>}
     {open && <>
-      <p>PIN ma 4 cyfry i jest ważny 5 minut. W APK wpisz go jako tekst, również z zerem na początku. Nowy PIN zastępuje poprzedni wystawiony w tej sesji. Cofnięty telefon może dołączyć ponownie; poprzedni token pozostaje nieważny.</p>
-      <div className="form-grid">
-        <label>Uprawnienia<select value={role} disabled={disabled} onChange={e => setRole(e.target.value as Device['role'])}>
-          <option value="operator">Operator — zapis wyniku i kamera</option>
-          {gameId !== null && <><option value="camera">Kamera — tylko propozycje w tym meczu</option><option value="viewer">Widz — tylko podgląd tego meczu</option></>}
-        </select></label>
-        <label>Dostęp przez<select value={hours} disabled={disabled} onChange={e => setHours(Number(e.target.value))}>
-          {[1, 12, 24, 72, 168].map(h => <option key={h} value={h}>{h} godz.</option>)}
-        </select></label>
+      <div className={standalone ? 'pd-pairing' : ''}>
+        <section className={standalone ? 'pd-surface pd-connect' : ''}>
+          <h2><Smartphone />Połącz telefon</h2>
+          <p>Wpisz PIN w aplikacji na telefonie.</p>
+          <div className={standalone ? 'pd-grant' : 'form-grid'}>
+            <label>Rola
+              <span className="pd-select">
+                <select value={role} disabled={disabled} onChange={e => setRole(e.target.value as Device['role'])}>
+                  <option value="operator">Operator</option>
+                  {!standalone && <><option value="camera">Kamera</option><option value="viewer">Widz</option></>}
+                </select>
+                {standalone && <ChevronDown />}
+              </span>
+            </label>
+            <label>Czas dostępu
+              <span className="pd-select">
+                <select value={hours} disabled={disabled} onChange={e => setHours(Number(e.target.value))}>
+                  {[1, 12, 24, 72, 168].map(h => <option key={h} value={h}>{h} godz.</option>)}
+                </select>
+                {standalone && <ChevronDown />}
+              </span>
+            </label>
+          </div>
+          {role === 'operator' ? <details className="pd-rights">
+            <summary>Uprawnienia operatora</summary>
+            <p>{standalone ? 'Operator ma dostęp do wspólnej listy graczy i tworzenia meczów.' : 'Dostęp do meczu #' + gameId + '.'} Zmiany dotyczą tylko nowego dostępu.</p>
+            {(Object.keys(permissionLabels) as MatchPermission[]).map(key =>
+              <label className="check-option" key={key}>
+                <input type="checkbox" disabled={disabled} checked={permissions.includes(key)}
+                  onChange={e => setPermissions(current => e.target.checked ? [...current, key] : current.filter(p => p !== key))} />
+                {permissionLabels[key]}
+              </label>)}
+          </details> : <p>{role === 'viewer' ? 'Widz ma tylko podgląd tego meczu.' : 'Kamera może tylko proponować rzuty w tym meczu.'}</p>}
+          <button type="button" className={standalone ? 'pd-primary' : 'button button-primary'} disabled={disabled || !pairingSession}
+            onClick={generate}><KeyRound />{grant ? 'Wygeneruj nowy PIN' : 'Wygeneruj PIN'}</button>
+          {!pairingSession && <p role="alert">Aby utworzyć PIN, zezwól na zapis sesji w przeglądarce i odśwież stronę.</p>}
+          {grant && <div className="pair-code">
+            <p role="status">{remaining ? <>PIN <strong>{grant.code}</strong> · {roles[grant.role]} · {grant.hours} godz.</> : 'PIN wygasł'}</p>
+            {!!remaining && <><span>Pozostało {remaining} s</span>
+              <button className="button button-secondary" onClick={async () => {
+                try { await navigator.clipboard.writeText(grant.code); }
+                catch { setError('Kopiowanie niedostępne. Przepisz widoczny PIN.'); }
+              }}>Kopiuj PIN</button></>}
+            <p>Wpisz wszystkie 4 cyfry, również początkowe zero. Nowy PIN zastąpi poprzedni z tej sesji.</p>
+          </div>}
+          <p className="pd-validity"><Clock />PIN jest ważny 5 minut.</p>
+        </section>
+        {standalone && <figure className="pd-surface pd-devices-art">
+          <div className="pd-pair-image" aria-hidden="true" />
+          <figcaption>Dostęp dla kamery i widza ustawisz w meczu.</figcaption>
+        </figure>}
       </div>
-      {role === 'operator' && <details><summary>Jawne uprawnienia nowego dostępu</summary><p>Nie zmienia uprawnień wcześniej sparowanych urządzeń. Rozszerzenia przydzielasz wyłącznie dla nowego kodu.</p>{Object.entries(permissionLabels).map(([key,label]) => <label className="check-option" key={key}><input type="checkbox" disabled={disabled} checked={permissions.includes(key as MatchPermission)} onChange={e => setPermissions(current => e.target.checked ? [...current,key as MatchPermission] : current.filter(p => p !== key))} /> {label}</label>)}</details>}
-      <p className="muted">{gameId ? `Dostęp przypisany do meczu #${gameId}.` : 'Operator może korzystać ze wspólnej listy graczy i tworzyć mecze.'} Tryb ekranu kamery nie nadaje uprawnień operatora.</p>
-      <button className="button button-primary" type="button" disabled={disabled} onClick={() => run(async () => {
-        const result = await api.pairCode(role, gameId, hours, role === 'operator' ? permissions : [],pairingSession); setCode(result.code);setClock(Date.now());setDeadline(Date.now()+Math.max(0,result.expires_at-result.server_time)*1000);
-      })}>{code?'Wygeneruj nowy PIN':'Utwórz PIN dołączenia'}</button>
-      {code && <div className="pair-code" aria-live="polite"><p>PIN: <strong>{code}</strong> · {clock<deadline?`pozostało ${Math.max(0,Math.ceil((deadline-clock)/1000))} s`:'wygasł'}</p><button className="button button-secondary" disabled={clock>=deadline} onClick={()=>navigator.clipboard.writeText(code).catch(()=>setError('Kopiowanie niedostępne. Przepisz widoczny PIN.'))}>Kopiuj PIN</button></div>}
       {error && <p role="alert">{error}</p>}
-      <h3>Urządzenia</h3>
-      <div className="secondary-controls"><button className="button button-secondary" aria-pressed={!history} onClick={()=>setHistory(false)}>Aktualnie uprawnione</button><button className="button button-secondary" aria-pressed={history} onClick={()=>setHistory(true)}>Historia cofniętych i wygasłych</button><button className="button button-ghost" onClick={()=>void refresh().catch(e=>setError(messageFrom(e)))}>Odśwież listę</button></div><p>Ważny dostęp nie potwierdza, że urządzenie jest teraz online.</p>
-      {!devices.some(d=>history?(d.revoked||d.expires_at*1000<=clock):(!d.revoked&&d.expires_at*1000>clock))&&<p className="muted">Brak urządzeń w tym filtrze.</p>}
-      {devices.filter(d=>history?(d.revoked||d.expires_at*1000<=clock):(!d.revoked&&d.expires_at*1000>clock)).map(device => <div className="device-row" key={device.id}>
-        <span><strong>{device.name}</strong> · {({operator:'operator',camera:'kamera',viewer:'widz'})[device.role]} · {device.permissions.map(p => permissionLabels[p]).join(', ')} · {device.revoked ? 'cofnięty dostęp' : device.expires_at*1000<=clock?'wygasły dostęp':`ważny do ${new Date(device.expires_at * 1000).toLocaleString('pl-PL')}`}</span>
-        {!device.revoked && device.expires_at*1000>clock && <button className="button button-danger-ghost" type="button" disabled={disabled} onClick={() => {
-          if (window.confirm(`Cofnąć dostęp urządzenia „${device.name}”?`)) run(async () => { await api.revoke(device.id); await refresh(); });
-        }}>Cofnij dostęp</button>}
-      </div>)}
+      <div className="pd-device-heading">
+        <h2>{history ? 'Historia dostępu' : 'Urządzenia'}</h2>
+        <button className="pd-link" onClick={() => setHistory(!history)}>
+          {history ? 'Aktualnie uprawnione' : 'Historia dostępu'} <ArrowUpRight />
+        </button>
+      </div>
+      {displayed.length ? <table className="pd-table pd-devices">
+        <thead><tr><th>Urządzenie</th><th>Rola</th><th>Dostęp do</th><th className="sr-only">Stan dostępu</th></tr></thead>
+        <tbody>{displayed.map(device => <tr key={device.id}>
+          <td><details>
+            <summary><Smartphone /><b>{device.name}</b></summary>
+            {device.game_id ? 'Mecz #' + device.game_id : 'Dostęp ogólny'}
+            <p>{device.permissions.map(p => permissionLabels[p]).join(', ')}</p>
+          </details></td>
+          <td>{roles[device.role]}</td>
+          <td>{new Date(device.expires_at * 1000).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' })}</td>
+          <td>{history ? (device.revoked ? 'Cofnięty' : 'Wygasły') :
+            <button type="button" className="pd-outline" disabled={disabled} onClick={() => revoke(device)}>Cofnij dostęp</button>}
+          </td>
+        </tr>)}</tbody>
+      </table> : <p className="pd-empty">{loading ? 'Wczytywanie urządzeń…' : history ? 'Brak cofniętych i wygasłych dostępów.' : 'Brak urządzeń z aktywnym dostępem.'}</p>}
+      <div className="pd-device-foot">
+        <button className="pd-link" disabled={disabled || loading} onClick={() => run(refresh)}>Odśwież listę</button>
+        <details><summary>Jak działa dostęp?</summary>
+          <p>Ważny dostęp nie potwierdza połączenia urządzenia. Po cofnięciu uprawnień telefon może dołączyć nowym PIN-em. Poprzedni token pozostaje nieważny.</p>
+          <p>Panel jest publiczny. W aplikacji internetowej kamera tylko proponuje wynik, który zatwierdza operator. Grę lokalną udostępnisz z telefonu, potwierdzając przekazanie jej serwerowi. Archiwum pozostaje tylko do odczytu.</p>
+        </details>
+      </div>
     </>}
   </section>;
 }

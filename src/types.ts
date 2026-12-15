@@ -257,6 +257,6 @@ export interface MatchAnalysis extends Pick<GameSnapshot,'game'|'players'|'visit
   visit_contexts: Record<number,{remaining:number;opened:boolean;set_no:number;starter_id:number | null;phase:string}>;
   included_scoring: boolean; quality: { visits:number;field_visits:number;attempt_visits:number;partial_visits:number;previous_versions:number;withdrawn_visits:number };
 }
-export interface AnalysisPackage { schema_version:number; metrics_version:number; generated_at:string; timezone:string; filters:AnalysisFilters; policy:string; rule_groups:Record<string,number>; mixed_rules:boolean; sample_games:number; players:PlayerAnalysis[]; matches?:MatchAnalysis[] }
+export interface AnalysisPackage { aliases?: Record<number, number>; schema_version:number; metrics_version:number; generated_at:string; timezone:string; filters:AnalysisFilters; policy:string; rule_groups:Record<string,number>; mixed_rules:boolean; sample_games:number; players:PlayerAnalysis[]; matches?:MatchAnalysis[] }
 export interface HistoryPage { items:GameSummary[]; next_cursor:string | null; filters:AnalysisFilters; sort:string }
 export interface ScoringDetail { recording_level?:'quick'|'extended'; checkout_attempts?:number; target?:string; checkout_attempt?:boolean }

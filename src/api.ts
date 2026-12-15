@@ -186,7 +186,7 @@ function remember(session: SessionState): SessionState { csrfToken = session.csr
 export const api = {
   capabilities():Promise<{version?:string;schema:number;rules_contract:string;operations:number;apk_url?:string}>{return request('sync-capabilities');},
   profiles(q = '', state = 'all'): Promise<{players:Player[]}> { return request('profiles',{query:{q,state}}); },
-  profile(id:number): Promise<ProfileDetail> { return request('profile',{query:{id}}); },
+  profile(id: number, signal?: AbortSignal): Promise<ProfileDetail> { return request('profile', { query: { id }, signal }); },
   saveProfile(player:Player): Promise<Player> { return mutate('profile-save',{...player,player_id:player.id}); },
   archiveProfile(player:Player, archived:boolean): Promise<Player> { return mutate('profile-archive',{player_id:player.id,profile_revision:player.profile_revision,archived}); },
   mergePreview(source:number,target:number,reason:string): Promise<MergePreview> { return request('profile-merge-preview',{method:'POST',body:{source_id:source,target_id:target,reason}}); },

@@ -20,7 +20,6 @@ input[type="checkbox"] { width: 1.15rem; height: 1.15rem; flex: 0 0 1.15rem; pad
 .match-shell > .panel { margin-top: 1rem; }
 .device-panel { margin: 1rem 0; }
 .device-panel select, .match-shell .panel select, .correction-form input[type=number] { display: block; width: 100%; min-height: 44px; margin: .4rem 0 .8rem; padding: .6rem; color: var(--text); background: var(--panel-2); border: 1px solid var(--line-strong); border-radius: 8px; }
-.device-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
 .pair-code strong { font-size: 1.8rem; letter-spacing: .15em; overflow-wrap: anywhere; }
 .multiplier-switch { display: flex; gap: .5rem; margin-bottom: .75rem; }
 .dart-grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .5rem; }
@@ -538,77 +537,6 @@ select {
 .empty-inline svg {
   width: 1rem;
   height: 1rem;
-}
-
-.game-list {
-  max-height: 29rem;
-  overflow: auto;
-  display: grid;
-  gap: 0.75rem;
-  padding-right: 0.15rem;
-}
-
-.game-card {
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 0.95rem;
-  background: #0c0e11;
-}
-
-.game-card-score {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 0.8rem;
-}
-
-.game-card-score > div {
-  min-width: 0;
-  display: grid;
-  gap: 0.2rem;
-}
-
-.game-card-score > div:last-child {
-  text-align: right;
-}
-
-.game-card-score strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.game-card-score span {
-  color: var(--green);
-  font-size: 1.55rem;
-  font-weight: 950;
-  font-variant-numeric: tabular-nums;
-}
-
-.game-card-score b {
-  padding: 0.35rem 0.55rem;
-  border-radius: 0.45rem;
-  background: var(--panel-2);
-  color: #cdd0d6;
-}
-
-.game-card-meta {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.8rem;
-  margin-top: 0.75rem;
-  color: var(--muted);
-  font-size: 0.72rem;
-}
-
-.game-card-actions {
-  display: flex;
-  gap: 0.55rem;
-  margin-top: 0.85rem;
-}
-
-.game-card-actions .button-primary {
-  flex: 1;
 }
 
 .empty-state {
@@ -1504,10 +1432,10 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .match-management fieldset, .history-correction fieldset { min-width: 0; }
 
 /* Profiles and analysis extend the existing panel layout. */
-.profiles-hub{display:grid;gap:1.5rem}.profile-list,.export-buttons{display:flex;gap:.6rem;flex-wrap:wrap;margin:1rem 0}.analysis-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:1rem;border:1px solid #485263;border-radius:12px;padding:1rem;margin:1rem 0}.analysis-filters label{display:grid;gap:.4rem}.analysis-filters input,.analysis-filters select,.analysis-filters textarea{min-width:0;width:100%}.analysis-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.5rem}.analysis-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem}.analysis-kpis dd{font-size:1.65rem;margin:.4rem 0}.metrics-player{border-top:1px solid #485263;padding-top:1rem;margin:1rem 0}.metrics-player h4{margin-top:1rem}.analysis-library table,.analysis-report table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}.analysis-library th,.analysis-library td,.analysis-report th,.analysis-report td{border-bottom:1px solid #485263;padding:.6rem;text-align:left;vertical-align:top}.analysis-library details,.profiles-hub details{margin:1rem 0}.table-scroll{overflow-x:auto}.text-link{color:var(--accent,#7dd3fc);text-decoration:underline;cursor:pointer;background:none;border:0}.active-filters{overflow-wrap:anywhere}.merge-preview{border:1px solid #8897a8;border-radius:8px;padding:1rem;margin:1rem 0}.trend{height:180px;display:flex;gap:.5rem;align-items:end;overflow-x:auto;border-bottom:1px solid #8897a8}.trend-column{display:flex;flex-direction:column;align-items:center;min-width:45px}.trend-column span{display:block;width:24px;background:#38bdf8}.trend-column small{font-size:.7rem;white-space:nowrap}
+.export-buttons{display:flex;gap:.6rem;flex-wrap:wrap;margin:1rem 0}.analysis-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:1rem;border:1px solid #485263;border-radius:12px;padding:1rem;margin:1rem 0}.analysis-filters label{display:grid;gap:.4rem}.analysis-filters input,.analysis-filters select,.analysis-filters textarea{min-width:0;width:100%}.analysis-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1.5rem}.analysis-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem}.analysis-kpis dd{font-size:1.65rem;margin:.4rem 0}.metrics-player{border-top:1px solid #485263;padding-top:1rem;margin:1rem 0}.metrics-player h4{margin-top:1rem}.analysis-library table,.analysis-report table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}.analysis-library th,.analysis-library td,.analysis-report th,.analysis-report td{border-bottom:1px solid #485263;padding:.6rem;text-align:left;vertical-align:top}.analysis-library details{margin:1rem 0}.table-scroll{overflow-x:auto}.text-link{color:var(--accent,#7dd3fc);text-decoration:underline;cursor:pointer;background:none;border:0}.active-filters{overflow-wrap:anywhere}.merge-preview{border:1px solid #8897a8;border-radius:8px;padding:1rem;margin:1rem 0}.trend{height:180px;display:flex;gap:.5rem;align-items:end;overflow-x:auto;border-bottom:1px solid #8897a8}.trend-column{display:flex;flex-direction:column;align-items:center;min-width:45px}.trend-column span{display:block;width:24px;background:#38bdf8}.trend-column small{font-size:.7rem;white-space:nowrap}
 @media print{body{background:#fff!important;color:#111!important}.no-print,.topbar,button,.export-buttons{display:none!important}.panel,.match-shell,.app-shell{box-shadow:none!important;border:0!important;background:#fff!important;color:#111!important;max-width:none!important;padding:.3rem!important}.analysis-report details{display:block}.analysis-report table{font-size:9pt}h2,h3,h4{break-after:avoid}.analysis-report tr{break-inside:avoid}.table-scroll{overflow:visible}.analysis-columns{display:block}.analysis-report td,.analysis-report th{color:#111;border-color:#aaa}p,dt,dd,small{color:inherit!important}}
-.profiles-hub h2,.analysis-report h2{font-size:1.4rem;font-weight:700;margin-bottom:.7rem}.profiles-hub h3,.analysis-report h3{font-size:1.15rem;font-weight:650;margin:.8rem 0}.profiles-hub h4,.analysis-report h4{font-weight:650}.analysis-report p{line-height:1.6}
-@media print{body:has(.analysis-report) .dashboard-layout>:not(.profiles-hub),body:has(.analysis-report) .profiles-hub>:not(.analysis-report){display:none!important}.analysis-report .text-link{display:inline!important;background:none!important;color:#111!important;text-decoration:none}.analysis-report summary{font-weight:bold}.analysis-report{font-size:10pt}.analysis-report details::details-content{content-visibility:visible!important;display:block!important}}
+.analysis-library h2,.analysis-report h2{font-size:1.4rem;font-weight:700;margin-bottom:.7rem}.analysis-library h3,.analysis-report h3{font-size:1.15rem;font-weight:650;margin:.8rem 0}.analysis-library h4,.analysis-report h4{font-weight:650}.analysis-report p{line-height:1.6}
+@media print{.pd-app:has(.pd-report-frame) > :not(.pd-pages),.pd-pages:has(.pd-report-frame) > :not(.pd-report-frame){display:none!important}.analysis-report .text-link{display:inline!important;background:none!important;color:#111!important;text-decoration:none}.analysis-report summary{font-weight:bold}.analysis-report{font-size:10pt}.analysis-report details::details-content{content-visibility:visible!important;display:block!important}}
 /* Shared Dart Lens match surface; the server still owns all rules and scores. */
 .button-selected { color: var(--green); background: var(--green-soft); border-color: var(--green); }
 .public-badge { color: var(--muted); font-size: .8rem; }
@@ -1524,7 +1452,6 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .home-tile span { color:var(--muted); font-size:.85rem; }
 .back-link { justify-self:start; }
 .new-game-panel { max-width:56rem; width:100%; }
-.game-card-score small { display:block; font-size:.7rem; color:var(--muted); }
 .compact-match .match-topbar { max-width:84rem; margin:auto; padding:.65rem 1rem; gap:.5rem; }
 .compact-match .match-brand { display:flex; flex-direction:column; gap:.15rem; align-items:flex-start; min-width:0; letter-spacing:normal; }
 .compact-match .match-brand small { color:var(--muted); font-size:.7rem; }
