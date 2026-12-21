@@ -1,3 +1,13 @@
+# PASZE DARTS 1.5.0 · 21.12.2026
+
+PASZE DARTS obejmuje WWW i APK. PD WWW oznacza sam panel, PD APK samą aplikację.
+
+[Panel](https://dartlens.host749284.xce.pl/) · [Zwykła aktualizacja APK 1.5.0 (27)](https://drive.google.com/file/d/10JKNdYz1AVQAZS_QTn-aEzAqjoxv-Pau/view?usp=drivesdk) (Dysk Google wymaga dostępu). Android `884041b`, WWW/API `507df35`, schema 10. Ustawienia, raport, porównanie graczy, zdjęcia i skróty punktacji są opisane w `docs/RELEASE_1_5_0.md`.
+
+21 grudnia wdrożono WWW i rozpoczęto od pustej bazy. Poprzednią aktywną bazę usunięto. Nie ponawiaj resetu. Wymagane jest nowe parowanie. Wspólny wynik prowadzi serwer, lokalny mecz pozostaje na telefonie do jawnego przekazania. Wpisy poniżej opisują historię.
+
+---
+
 # PASZE DARTS · stan na 15.12.2026
 
 Zacznij od [README](README.md), [stanu projektu](PROJECT_STATE.md) i [wydania 1.3.7](docs/RELEASE_1_3_7.md). Produkcja ma frontend `df8a6e7` i API `292677f`, schema 9. Obowiązują zasady ochrony danych i własności rozgrywki. Wpisy o wcześniejszych wydaniach poniżej są historyczne.
