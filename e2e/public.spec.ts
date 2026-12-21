@@ -334,3 +334,14 @@ test('dashboard pages show real results, history, profile filters and pairing', 
   await expect(page.locator('.pd-devices')).toContainText('Cofnięty');
   expect(errors).toEqual([]);
 });
+
+test('shared profiles appear without reloading the panel', async ({page,localUrl}) => {
+  const {post}=await createMatch(page,localUrl);
+  await page.goto(localUrl);
+  const index=page.waitForResponse(r=>r.url().includes('sync-index') && r.ok());
+  await page.getByRole('navigation').getByRole('button',{name:'Gracze'}).click();
+  await expect(page.locator('.pd-roster')).toContainText('Alicja');
+  await index;
+  await post('player-create',{name:'Telefon'});
+  await expect(page.locator('.pd-roster')).toContainText('Telefon',{timeout:12000});
+});

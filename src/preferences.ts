@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.5.1';
 export interface Preferences { voice: boolean; voiceName: string; input: 'score'|'remaining'|'darts'; recording:'quick'|'extended'|'detailed'; autoRefresh:boolean; days:number; rememberFilters:boolean; definitions:boolean }
 const key='dart-lens.browser-preferences.v1';
 const defaults:Preferences={voice:false,voiceName:'',input:'score',recording:'quick',autoRefresh:true,days:0,rememberFilters:true,definitions:false};

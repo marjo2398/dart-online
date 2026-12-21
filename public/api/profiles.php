@@ -137,6 +137,7 @@ function createProfile(PDO $pdo, array $b): array
 {
     $v=profileValues($b); $p=createPlayer($pdo,['name'=>$v[0],'is_guest'=>(bool)($b['is_guest']??false)]);
     $pdo->prepare('UPDATE players SET name=?,nickname=?,club=?,throwing_hand=?,notes=?,preferred_double=?,hints_enabled=?,is_guest=? WHERE id=?')->execute(array_merge($v,[$p['id']]));
+    if (array_key_exists('archived',$b)) { $pdo->prepare('UPDATE players SET archived=? WHERE id=?')->execute([(int)requiredBool($b,'archived'),$p['id']]); }
     saveAvatar($pdo,$p['id'],$b);
     return publicProfile($pdo,$p['id']);
 }

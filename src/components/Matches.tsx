@@ -7,6 +7,7 @@ import { PageTitle } from './DashboardUi';
 import { phaseNames } from './MatchManagement';
 
 interface MatchesProps {
+  syncVersion: number;
   games: GameSummary[];
   players: Player[];
   busy: boolean;
@@ -15,7 +16,7 @@ interface MatchesProps {
   onDelete: (id: number) => void;
 }
 
-export default function Matches({ games, players, busy, onNew, onOpen, onDelete }: MatchesProps) {
+export default function Matches({ syncVersion, games, players, busy, onNew, onOpen, onDelete }: MatchesProps) {
   return <>
     <PageTitle title="Mecze">
       <button className="pd-primary" onClick={onNew} disabled={busy}><Plus />Nowy mecz</button>
@@ -54,6 +55,6 @@ export default function Matches({ games, players, busy, onNew, onOpen, onDelete 
         })}
       </div>
     </section>
-    <AnalysisLibrary allHistory onOpenGame={onOpen} />
+    <AnalysisLibrary syncVersion={syncVersion} allHistory onOpenGame={onOpen} />
   </>;
 }

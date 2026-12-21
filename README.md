@@ -1,3 +1,11 @@
+# PASZE DARTS 1.5.1 (28) · 21.12.2026
+
+[APK na Dysku Google](https://drive.google.com/file/d/15YQ3LxYAi_MSg8BYKynVefZGHhmG3KOs/view?usp=drivesdk) · [Panel](https://dartlens.host749284.xce.pl/). Kod WWW/API 1.5.1 przygotowany do wdrożenia. Do uruchomienia synchronizacji potrzebna jest publikacja tej wersji na hostingu.
+
+Jedna baza serwera, schema 10 bez resetu. Wersja 1.5.1 synchronizuje profile, zdjęcia, mecze i historię bez parowania. Statystyki wynikają z zapisanych rzutów. APK zachowuje lokalną kopię i kolejkę offline. Zdalne sterowanie oraz kamera nadal wymagają parowania. Panel jest publiczny. Wpisy poniżej opisują starsze wydania.
+
+---
+
 # PASZE DARTS 1.5.0 · 21.12.2026
 
 PASZE DARTS obejmuje WWW i APK. PD WWW oznacza sam panel, PD APK samą aplikację.

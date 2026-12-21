@@ -8,12 +8,13 @@ import { PageTitle, PlayerSearch, averageLabel } from './DashboardUi';
 import { useWriteState } from './WriteStatus';
 
 interface ProfilesProps {
+  syncVersion: number;
   refreshDashboard: () => Promise<void>;
   onStatistics: (id: number | null) => void;
   initialSelected: number | null;
 }
 
-export default function Profiles({ refreshDashboard, onStatistics, initialSelected }: ProfilesProps) {
+export default function Profiles({ syncVersion, refreshDashboard, onStatistics, initialSelected }: ProfilesProps) {
   const [players, setPlayers] = useState<Player[] | null>(null);
   const [selected, setSelected] = useState(initialSelected);
   const [query, setQuery] = useState('');
@@ -38,6 +39,15 @@ export default function Profiles({ refreshDashboard, onStatistics, initialSelect
     }).catch(e => { if (live) setError(messageFrom(e)); });
     return () => { live = false; };
   }, [initialSelected]);
+
+  useEffect(() => {
+    if (!syncVersion) return;
+    let live=true;
+    api.profiles().then(result=>{
+      if (live && !document.querySelector('.pd-editor')) setPlayers(result.players);
+    }).catch(e=>{ if(live) setError(messageFrom(e)); });
+    return ()=>{live=false;};
+  },[syncVersion]);
 
   const run = async (operation: () => Promise<unknown>, refreshAfter = true) => {
     if (disabled) return;

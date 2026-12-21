@@ -87,7 +87,7 @@ function readJsonBody(): array
         problem(415, 'content-type-required', 'Wyślij dane jako application/json.');
     }
 
-    $limits = ['local-game-import'=>2*1024*1024, 'command-recover'=>128*1024,
+    $limits = ['local-game-import'=>2*1024*1024, 'sync-game'=>2*1024*1024, 'command-recover'=>128*1024,
         'profile-save'=>96*1024, 'profile-create'=>96*1024];
     $action = $_GET['action'] ?? '';
     $bodyLimit = is_string($action) ? ($limits[$action] ?? API_MAX_BODY_BYTES) : API_MAX_BODY_BYTES;
@@ -1079,7 +1079,14 @@ try {
     if (in_array($action,['profiles','profile','analysis','match-analysis','history-search','analysis-export'],true)) {
         requireMethod('GET'); assertProfileAdmin($actor); handleAnalysisRead($database,$action,$_GET);
     }
-    if ($action === 'sync-capabilities') { requireMethod('GET'); sendData(['rules_contract'=>LOCAL_RULES_CONTRACT,'formats'=>1,'operations'=>2,'schema'=>10,'version'=>DART_RELEASE,'pairing'=>['digits'=>4,'ttl_seconds'=>300,'recovery'=>1],'apk_url'=>'https://drive.google.com/file/d/10JKNdYz1AVQAZS_QTn-aEzAqjoxv-Pau/view?usp=drivesdk']); }
+    if ($action === 'sync-index') {
+        requireMethod('GET');
+        if ($actor['role'] !== 'public') problem(403,'sync-role','Wymagana sesja publiczna.');
+        $profiles=sqlRows($database,'SELECT id,profile_revision FROM players ORDER BY id');
+        $games=sqlRows($database,'SELECT id,revision FROM games ORDER BY id DESC');
+        sendData(['profiles'=>hash('sha256',canonicalJson($profiles)),'games'=>$games]);
+    }
+    if ($action === 'sync-capabilities') { requireMethod('GET'); sendData(['rules_contract'=>LOCAL_RULES_CONTRACT,'formats'=>1,'operations'=>2,'schema'=>10,'version'=>DART_RELEASE,'pairing'=>['digits'=>4,'ttl_seconds'=>300,'recovery'=>1],'apk_url'=>'https://drive.google.com/file/d/15YQ3LxYAi_MSg8BYKynVefZGHhmG3KOs/view?usp=drivesdk']); }
     if ($action === 'dashboard') {
         requireMethod('GET');
         sendData(getDashboard($database, $actor['device']['game_id'] ?? null));
@@ -1130,6 +1137,14 @@ try {
     requireMethod('POST');
     if (!$hasBearer) { requireCsrf($actor['role'] === 'public'); }
     $body = readJsonBody();
+    if ($action === 'sync-game') {
+        if ($hasBearer || $actor['role'] !== 'public') problem(403,'sync-role','Wymagana sesja publiczna.');
+        requiredUuid($body,'command_id');
+        $saved=transaction($database,static function()use($database,$actor,$body):array {
+            return importLocalGame($database,$actor,$body,true);
+        });
+        sendData(['game_id'=>$saved['game_id'],'revision'=>$saved['revision'],'cursor'=>$saved['cursor']]);
+    }
     if ($action === 'command-recover') { sendData(transaction($database,static function()use($database,$body):array { return recoverDeviceCommand($database,authenticateActor($database),$body); })); }
     if ($action==='profile-merge-preview') { assertProfileAdmin($actor); $database->beginTransaction(); sendData(mergePreview($database,$body)); }
     if ($action==='history-preview') {

@@ -38,14 +38,31 @@ function authorizeNative(PDO $pdo,array $config,array $b):array {
   return ['token'=>$token,'device'=>publicDevice(sqlOne($pdo,'SELECT * FROM devices WHERE id=?',[$id]))];
  });
 }
-function importLocalGame(PDO $pdo,array $actor,array $b):array {
+function importLocalGame(PDO $pdo,array $actor,array $b,bool $automatic=false):array {
  assertScope($actor,null);
- if(!in_array($actor['role'],['admin','operator'],true)||!in_array('score',actorPermissions($actor),true))problem(403,'operator-required','Synchronizacja wymaga operatora z prawem zapisu.');
+ if((!$automatic&&!in_array($actor['role'],['admin','operator'],true))||!in_array('score',actorPermissions($actor),true))problem(403,'operator-required','Synchronizacja wymaga operatora z prawem zapisu.');
  if(($b['contract']??null)!==LOCAL_RULES_CONTRACT)problem(409,'rules-version','Nieobsługiwana wersja zasad.');
  $origin=requiredUuid($b,'origin_id');$local=requiredUuid($b,'local_game_id');$share=requiredBool($b,'share');
  $payload=hash('sha256',canonicalJson(array_diff_key($b,['command_id'=>true,'expected_revision'=>true])));
  $old=sqlOne($pdo,'SELECT * FROM local_imports WHERE origin_id=? AND local_game_id=?',[$origin,$local]);
- if($old){if(!hash_equals($old['payload_hash'],$payload))problem(409,'import-conflict','Ten mecz już zaimportowano z inną historią. Nie nadpisano nowszych danych.');$result=json_decode($old['result_json'],true,512,JSON_THROW_ON_ERROR);$result['command_id']=$b['command_id'];return $result;}
+ $checkpoint=null;
+ if($automatic){
+  if(!$share || $actor['role']!=='public')problem(403,'sync-role','Wymagana sesja publiczna.');
+  foreach([0,1] as $i){
+   $map=$b['mappings'][$i]??[];
+   if(($map['mode']??'')!=='existing'||!empty($map['update_profile']))problem(422,'sync-profile','Najpierw zsynchronizuj profile.');
+  }
+  $offset=requiredInt($b,'offset',0,3000);
+  if($old){
+   $checkpoint=json_decode($old['result_json'],true,512,JSON_THROW_ON_ERROR);
+   if(!isset($checkpoint['cursor']))problem(409,'sync-conflict','Mecz został już przekazany.');
+   if(hash_equals($old['payload_hash'],$payload))return $checkpoint;
+   $current=fetchGameRow($pdo,(int)$old['game_id']);
+   if($offset!==$checkpoint['cursor']||(int)$current['revision']!==$checkpoint['revision']||
+      empty($b['commands']))problem(409,'sync-conflict','Wynik zmienił się na WWW. Nie nadpisano żadnego rzutu.');
+  }elseif($offset!==0)problem(409,'sync-missing','Brak meczu na serwerze.');
+ }
+ if(!$automatic&&$old){if(!hash_equals($old['payload_hash'],$payload))problem(409,'import-conflict','Ten mecz już zaimportowano z inną historią. Nie nadpisano nowszych danych.');$result=json_decode($old['result_json'],true,512,JSON_THROW_ON_ERROR);$result['command_id']=$b['command_id'];return $result;}
  $players=$b['players']??null;$mapping=$b['mappings']??null;$commands=$b['commands']??null;
  if(!is_array($players)||count($players)!==2||!is_array($mapping)||count($mapping)!==2||!is_array($commands)||count($commands)>3000)problem(422,'invalid-import','Wymagane dwa profile, dwa jawne mapowania i ograniczona historia.');
  $ids=[];$links=[];$newArchived=[];
@@ -74,11 +91,20 @@ function importLocalGame(PDO $pdo,array $actor,array $b):array {
   if(!$linked)$pdo->prepare('INSERT INTO local_profile_links VALUES(?,?,?)')->execute([$origin,$localId,$id]);
  }
  if($ids[1]===$ids[2])problem(422,'players-must-differ','Obaj zawodnicy nie mogą wskazywać tego samego profilu.');
+ if($checkpoint){
+  $id=(int)$old['game_id'];
+  if(array_column($links,'server_id')!==array_column($checkpoint['players'],'server_id'))problem(409,'sync-conflict','Zmiana uczestników.');
+  $visitIds=$checkpoint['visits'];$dartIds=$checkpoint['darts'];$nextVisit=$checkpoint['next'];
+ }else{
  $c=validateFormat(formatObject($b,'config'));$frozen=$c;$c['starters']['method']='fixed';$s=createFormattedGame($pdo,['player1_id'=>$ids[1],'player2_id'=>$ids[2],'config'=>$c]);$id=$s['game']['id'];
  $pdo->prepare('UPDATE games SET config_json=?,legacy_compatible=? WHERE id=?')->execute([canonicalJson($frozen),(int)compatibleFormat($frozen),$id]);
- $visitIds=[];$dartIds=[];$nextVisit=1;$seen=[];$finishedAt=null;
+ $visitIds=[];$dartIds=[];$nextVisit=1;
+ }
+ $seen=[];$finishedAt=null;
  $allowed=['dart-create','visit-create','remaining-create','visit-undo','history-correct','starter-select','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen'];
+ if(array_values($commands)!==$commands || count($commands)+($offset??0)>3000)problem(422,'invalid-command','Błędna lista operacji.');
  foreach($commands as $index=>$command){
+  $index+=($offset??0);
   $action=$command['action']??null;$input=$command['body']??null;
   if(!in_array($action,$allowed,true)||!is_array($input))problem(422,'invalid-command','Nieobsługiwana komenda historii.');
   $key=requiredUuid($input,'command_id');if(isset($seen[$key]))problem(422,'duplicate-command','Powtórzony identyfikator w historii.');$seen[$key]=true;
@@ -122,13 +148,20 @@ function importLocalGame(PDO $pdo,array $actor,array $b):array {
   'leg'=>$g['current_leg'],'set'=>$g['current_set'],'phase'=>$g['phase'],'status'=>$g['status'],'paused'=>$g['is_paused'],'confirmed'=>$g['confirmed_at']!==null];
  if(!isset($b['expected_state'])||canonicalJson($actual)!==canonicalJson($b['expected_state']))problem(422,'rules-replay-mismatch','Odtworzony stan różni się od telefonu. Import wycofano; lokalna gra pozostaje zachowana.');
  if(!$share&&$snapshot['game']['status']!=='finished')problem(422,'active-archive','Archiwum wymaga zakończonego meczu.');
- if(isset($b['created_at'])){
+ if(!$checkpoint&&isset($b['created_at'])){
   $created=offlineTimestamp($b['created_at']);$pdo->prepare('UPDATE games SET created_at=? WHERE id=?')->execute([$created,$id]);
  }
  if($finishedAt!==null&&$g['status']==='finished')$pdo->prepare('UPDATE games SET finished_at=? WHERE id=?')->execute([$finishedAt,$id]);
  foreach($newArchived as $archivedId)$pdo->prepare('UPDATE players SET archived=1 WHERE id=?')->execute([$archivedId]);
  $pdo->prepare('UPDATE games SET import_mode=? WHERE id=?')->execute([$share?'shared':'archive',$id]);
  rebuildAllPlayerStats($pdo);$snapshot=fetchGameSnapshot($pdo,$id);
+ if($automatic){
+  $result=['game_id'=>$id,'revision'=>$snapshot['game']['revision'],'cursor'=>$offset+count($commands),
+   'players'=>$links,'visits'=>$visitIds,'darts'=>$dartIds,'next'=>$nextVisit];
+  $pdo->prepare('INSERT INTO local_imports VALUES(?,?,?,?,?) ON CONFLICT(origin_id,local_game_id) DO UPDATE SET payload_hash=excluded.payload_hash,result_json=excluded.result_json')
+      ->execute([$origin,$local,$payload,$id,canonicalJson($result)]);
+  return $result;
+ }
  $result=['local_game_id'=>$local,'command_id'=>$b['command_id'],'game_id'=>$id,'players'=>$links,'snapshot'=>$snapshot,'owner'=>'server'];
  $pdo->prepare('INSERT INTO local_imports VALUES(?,?,?,?,?)')->execute([$origin,$local,$payload,$id,canonicalJson($result)]);return $result;
 }

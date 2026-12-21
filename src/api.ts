@@ -184,6 +184,9 @@ export async function retryPending(): Promise<unknown> {
 function remember(session: SessionState): SessionState { csrfToken = session.csrf_token; return session; }
 
 export const api = {
+  syncIndex(signal: AbortSignal): Promise<{profiles: string; games: {id:number;revision:number}[]}> {
+    return request('sync-index',{signal});
+  },
   capabilities():Promise<{version?:string;schema:number;rules_contract:string;operations:number;apk_url?:string}>{return request('sync-capabilities');},
   profiles(q = '', state = 'all'): Promise<{players:Player[]}> { return request('profiles',{query:{q,state}}); },
   profile(id: number, signal?: AbortSignal): Promise<ProfileDetail> { return request('profile', { query: { id }, signal }); },

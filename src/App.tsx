@@ -85,6 +85,39 @@ export default function App() {
   };
   const exitGame = async () => { setTv(false); navigationRef.current++; await refreshDashboard(); window.history.replaceState(null, '', window.location.pathname + window.location.search); setCurrentGame(null); setPage('games'); };
   const resume = dashboard?.active_games[0];
+  const lastIndex = useRef('');
+  const [syncVersion,setSyncVersion] = useState(0);
+  useEffect(() => {
+    if (currentGame || booting || !['home','profiles','stats','games','setup'].includes(page)) return;
+    let running = false;
+    const controller = new AbortController();
+    const update = async () => {
+      if (running || document.hidden || busyRef.current || document.querySelector('.pd-editor,.pd-create')) return;
+      running = true;
+      try {
+        const revision = JSON.stringify(await api.syncIndex(controller.signal));
+        if (controller.signal.aborted) return;
+        if (lastIndex.current && lastIndex.current !== revision) {
+          const fresh = await api.dashboard();
+          if (controller.signal.aborted || busyRef.current || document.querySelector('.pd-editor,.pd-create')) return;
+          setDashboard(fresh);
+          setSyncVersion(n=>n+1);
+        }
+        lastIndex.current = revision;
+      } catch { /* Leave the last confirmed view in place during network loss. */ }
+      finally { running = false; }
+    };
+    void update();
+    const timer = window.setInterval(update,5000);
+    document.addEventListener('visibilitychange',update);
+    window.addEventListener('online',update);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange',update);
+      window.removeEventListener('online',update);
+    };
+  },[page,currentGame,booting]);
   useEffect(() => {
     if (page !== 'home' || !resume || currentGame) return;
     let live = true;
@@ -166,11 +199,11 @@ export default function App() {
           </article> : <p className="muted">Brak aktywnych meczów. Wybierz graczy, by rozpocząć.</p>}
         </section>
       </>}
-      {page === 'stats' && <AnalysisLibrary selectedPlayer={statsPlayer} onOpenGame={openGame}
+      {page === 'stats' && <AnalysisLibrary syncVersion={syncVersion} selectedPlayer={statsPlayer} onOpenGame={openGame}
         defaultPlayer={dashboard.history.find(g => !g.decision)?.player1.id ?? dashboard.players[0]?.id} />}
       {page === 'setup' && <><button className="button button-ghost back-link" onClick={() => navigate('home')}><ArrowLeft />Start</button>{dashboard.players.length < 2 && <section className="panel"><p>Do nowej gry potrzebujesz dwóch aktywnych profili.</p><button className="button button-primary" onClick={() => navigate('profiles')}>Dodaj graczy</button></section>}<GameSetup start={start} players={dashboard.players} templates={dashboard.templates} busy={writesBlocked} run={locked} onCreated={openSnapshot} refresh={refreshDashboard} /></>}
-      {page === 'games' && <Matches players={dashboard.players} games={dashboard.active_games} busy={writesBlocked} onNew={() => navigate('setup')} onOpen={openGame} onDelete={deleteGame} />}
-      {page === 'profiles' && <Profiles initialSelected={profile} refreshDashboard={refreshDashboard}
+      {page === 'games' && <Matches syncVersion={syncVersion} players={dashboard.players} games={dashboard.active_games} busy={writesBlocked} onNew={() => navigate('setup')} onOpen={openGame} onDelete={deleteGame} />}
+      {page === 'profiles' && <Profiles syncVersion={syncVersion} initialSelected={profile} refreshDashboard={refreshDashboard}
         onStatistics={id => navigate('stats', id)} />}
       {page === 'connections' && <Devices />}
     </div>

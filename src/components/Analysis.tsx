@@ -258,8 +258,8 @@ function Comparison({ players, select, profiles }: { players: PlayerAnalysis[]; 
   </div></>;
 }
 
-export default function AnalysisLibrary({ selectedPlayer, defaultPlayer, onOpenGame, allHistory = false }: {
-  selectedPlayer?: number | null; defaultPlayer?: number; onOpenGame: (id: number) => void; allHistory?: boolean;
+export default function AnalysisLibrary({ syncVersion, selectedPlayer, defaultPlayer, onOpenGame, allHistory = false }: {
+  syncVersion: number; selectedPlayer?: number | null; defaultPlayer?: number; onOpenGame: (id: number) => void; allHistory?: boolean;
 }) {
   const storageKey = allHistory ? 'history' : 'analysis';
   const [players, setPlayers] = useState<Player[]>([]);
@@ -295,7 +295,7 @@ export default function AnalysisLibrary({ selectedPlayer, defaultPlayer, onOpenG
     api.profiles().then(result => { if (live) setPlayers(result.players); })
       .catch(e => { if (live) setError(messageFrom(e)); });
     return () => { live = false; };
-  }, []);
+  }, [syncVersion]);
 
   const apply = useCallback((next: AnalysisFilters) => {
     setFilters(next);
@@ -324,7 +324,7 @@ export default function AnalysisLibrary({ selectedPlayer, defaultPlayer, onOpenG
       if (!signal.aborted) setData(result);
     }).catch(e => { if (!signal.aborted) setAnalysisError(messageFrom(e)); });
     return () => controller.abort();
-  }, [filters]);
+  }, [filters,syncVersion]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -337,7 +337,7 @@ export default function AnalysisLibrary({ selectedPlayer, defaultPlayer, onOpenG
       if (!cursor) setLatest(result.items);
     }).catch(e => { if (!signal.aborted) setHistoryError(messageFrom(e)); });
     return () => controller.abort();
-  }, [filters, cursor]);
+  }, [filters, cursor, syncVersion]);
 
   const reportFrame = useRef<HTMLDivElement>(null);
   useEffect(() => {
