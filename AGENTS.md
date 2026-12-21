@@ -1,6 +1,6 @@
 # PASZE DARTS 1.5.1 (28) · 21.12.2026
 
-[APK na Dysku Google](https://drive.google.com/file/d/15YQ3LxYAi_MSg8BYKynVefZGHhmG3KOs/view?usp=drivesdk) · [Panel](https://dartlens.host749284.xce.pl/). Kod WWW/API 1.5.1 przygotowany do wdrożenia. Do uruchomienia synchronizacji potrzebna jest publikacja tej wersji na hostingu.
+[APK na Dysku Google](https://drive.google.com/file/d/15YQ3LxYAi_MSg8BYKynVefZGHhmG3KOs/view?usp=drivesdk) · [Panel](https://dartlens.host749284.xce.pl/). WWW/API 1.5.1 wdrożono 21.12.2026 bez resetu. HTTPS potwierdził wersję, link APK, zgodność HTML/JS/CSS i HTTP 200 dla sync-index, profiles i dashboard. SQLite quick_check OK. Nie testowano zapisu na produkcji ani odbioru z fizycznego telefonu.
 
 Jedna baza serwera, schema 10 bez resetu. Wersja 1.5.1 synchronizuje profile, zdjęcia, mecze i historię bez parowania. Statystyki wynikają z zapisanych rzutów. APK zachowuje lokalną kopię i kolejkę offline. Zdalne sterowanie oraz kamera nadal wymagają parowania. Panel jest publiczny. Wpisy poniżej opisują starsze wydania.
 
