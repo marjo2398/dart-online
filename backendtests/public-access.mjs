@@ -10,7 +10,7 @@ const read=(id,actor=web)=>f.request('game',undefined,actor,{id}).then(ok);
 try {
   const session=ok(await f.request('public-session',undefined,web));web.csrf=session.csrf_token;
   assert.equal(session.access,'public');assert.equal(session.authenticated,false);assert(session.csrf_token.length>=32);
-  assert.match(web.cookie,/^dart_public_fixture=/);ok(await f.request('dashboard',undefined,{}));
+  assert.match(web.cookie,/^dart_public_fixture_pd15=/);ok(await f.request('dashboard',undefined,{}));
   pass('fresh public entry, technical cookie/CSRF, no person authentication, anonymous read');
   deny(await f.request('player-create',{name:'NO CSRF',...meta()},{}),403,'invalid-csrf-token');
   const a=ok(await command('player-create',{name:'Public Ala'})),b=ok(await command('player-create',{name:'Public Bartek'}));
@@ -117,7 +117,7 @@ try {
   deny(await f.request('analysis-export',undefined,web,{format:'json'}),429,'public-rate-limited');
   f.sql("$p->prepare('INSERT OR REPLACE INTO web_request_limits VALUES(?,?,?,?)')->execute([hash('sha256','127.0.0.1'),'write',intdiv(time(),60)*60,180]);");
   const limited=await command('player-create',{name:'RATE BLOCKED'});deny(limited,429,'public-rate-limited');assert(Number(limited.headers.get('retry-after'))>0);
-  const large=await f.request('profile-save',{padding:'x'.repeat(32769)},native);deny(large,413,'body-too-large');
+  const large=await f.request('profile-save',{padding:'x'.repeat(96*1024+1)},native);deny(large,413,'body-too-large');
   assert.equal(f.sql("echo $p->query('PRAGMA integrity_check')->fetchColumn();"),'ok');
   assert(!/PHP (Warning|Fatal)|API failure/.test(f.logs()),f.logs());
   pass('bounded public writes/exports, request size guard, export without private fields, SQLite integrity, clean PHP log');

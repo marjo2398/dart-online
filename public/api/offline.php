@@ -66,6 +66,7 @@ function importLocalGame(PDO $pdo,array $actor,array $b):array {
    $name=$map['name']??$profile['name']??null;$created=createPlayer($pdo,['name'=>$name]);$id=$created['id'];
    $values=$profile;$values['name']=$name;$values['is_guest']=(bool)($profile['is_guest']??false);$v=profileValues($values);
    $pdo->prepare('UPDATE players SET name=?,nickname=?,club=?,throwing_hand=?,notes=?,preferred_double=?,hints_enabled=?,is_guest=? WHERE id=?')->execute(array_merge($v,[$id]));
+   saveAvatar($pdo,$id,$profile);
    if(($profile['archived']??false)===true)$newArchived[]=$id;
   }else problem(422,'identity-required','Wybierz istniejący profil albo utwórz odrębny.');
   if($linked&&(int)$linked['server_id']!==$id)problem(409,'profile-conflict','Nie można automatycznie zmienić wcześniejszej tożsamości.');
@@ -90,6 +91,7 @@ function importLocalGame(PDO $pdo,array $actor,array $b):array {
    if(($input['kind']??null)==='dart'){$localDart=$input['dart_id']??'';if(!isset($dartIds[$localDart]))problem(422,'invalid-history','Nie znaleziono lotki korekty.');$input['dart_id']=$dartIds[$localDart];}
    $plan=correctionPlan($pdo,$input);$input['preview_token']=$plan['preview_token'];
   }
+  if ($action==='dart-create' && isset($input['fill_visit'])) problem(422,'invalid-history','Import wymaga osobnego zapisu każdej lotki.');
   requireOperationPermission($actor,$action);assertMatchOperation(fetchGameRow($pdo,$id),$action,$input);
   $scored=dispatchCommand($pdo,$actor,$action,$input);annotateScoring($pdo,$action,$input,$scored);
   if($action==='dart-create'&&($input['source']??null)==='camera-confirmed'){

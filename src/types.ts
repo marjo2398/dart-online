@@ -6,6 +6,7 @@ export interface SessionState {
 }
 
 export interface Player {
+  avatar?: string;
   nickname: string | null; club: string | null; throwing_hand: string | null; notes: string | null;
   preferred_double: string | null; hints_enabled: boolean | null; archived: boolean; is_guest: boolean; merged_into: number | null; profile_revision: number;
   id: number;
@@ -259,4 +260,4 @@ export interface MatchAnalysis extends Pick<GameSnapshot,'game'|'players'|'visit
 }
 export interface AnalysisPackage { aliases?: Record<number, number>; schema_version:number; metrics_version:number; generated_at:string; timezone:string; filters:AnalysisFilters; policy:string; rule_groups:Record<string,number>; mixed_rules:boolean; sample_games:number; players:PlayerAnalysis[]; matches?:MatchAnalysis[] }
 export interface HistoryPage { items:GameSummary[]; next_cursor:string | null; filters:AnalysisFilters; sort:string }
-export interface ScoringDetail { recording_level?:'quick'|'extended'; checkout_attempts?:number; target?:string; checkout_attempt?:boolean }
+export interface ScoringDetail { fill_visit?: boolean; recording_level?:'quick'|'extended'; checkout_attempts?:number; target?:string; checkout_attempt?:boolean }

@@ -1,5 +1,5 @@
 import { copyPublicApi } from '../tools/public-api.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +60,16 @@ try {
   a=ok(await command('profile-save',{...a,player_id:a.id,name:'Ala Żółć',nickname:'A',club:'Klub',throwing_hand:'right',is_guest:false,preferred_double:'D10',hints_enabled:true,notes:'Bez konta'}));
   assert.equal(a.id,1);assert.equal(a.is_guest,false);
   reject(await command('profile-save',{...a,player_id:a.id,profile_revision:0}),409,'profile-conflict');
+  const avatar = readFileSync(join(repo,'backendtests/fixtures/avatar.jpg')).toString('base64');
+  for(const image of ['invalid', 'AA==', avatar.repeat(85)]) {
+    reject(await command('profile-save',{...a,player_id:a.id,avatar:image}),422,'invalid-avatar');
+  }
+  a=ok(await command('profile-save',{...a,player_id:a.id,avatar}));
+  assert.equal(ok(await request('profile',undefined,admin,{id:a.id})).player.avatar,avatar);
+  assert.equal(ok(await request('profiles',undefined,admin)).players.find(p=>p.id===a.id).avatar,avatar);
+  assert.equal(ok(await request('dashboard',undefined,admin)).players.find(p=>p.id===a.id).avatar,avatar);
+  a=ok(await command('profile-save',{...a,player_id:a.id,avatar:''}));
+  assert.equal(a.avatar,'');
   const gear=ok(await command('equipment-save',{player_id:a.id,name:'Zestaw Żółty',weight:22.5,notes:null,archived:false}));
   let g1=await create();g1=ok(await command('game-metadata',{game_id:g1.game.id,context_kind:'friendly',venue:'Klub / 1',equipment:{[a.id]:gear.id}},g1.game.revision));
   g1=await sum(g1,0);g1=await sum(g1,60,1,false,{recording_level:'extended',checkout_attempts:1}); // bust: B uses one real dart

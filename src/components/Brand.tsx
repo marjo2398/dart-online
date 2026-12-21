@@ -1,9 +1,20 @@
+import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { GameSnapshot } from '../types';
 
 export function Brand() {
   return <strong className="pd-logo"><span aria-hidden="true">P<i>D</i></span>PASZE DARTS</strong>;
+}
+
+export function DetailHeader({ state, onBack, label }: {
+  state: 'checking' | 'online' | 'offline'; onBack: () => void; label: string;
+}) {
+  return <header className="pd-detail-header no-print">
+    <Brand />
+    <span className="pd-online" data-state={state}>{state === 'online' ? 'Online' : state === 'checking' ? 'Łączenie…' : 'Offline'}</span>
+    <button type="button" onClick={onBack}><ArrowLeft aria-hidden />{label}</button>
+  </header>;
 }
 
 export function RouteHint({ snapshot }: { snapshot: GameSnapshot }) {

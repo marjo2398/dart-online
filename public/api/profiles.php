@@ -28,6 +28,43 @@ function migrateProfiles(PDO $pdo): void
     });
 }
 
+function migrateAvatars(PDO $pdo): void
+{
+    $version = "SELECT value FROM schema_meta WHERE key='schema_version'";
+    if ((int)$pdo->query($version)->fetchColumn() >= 10) return;
+    transaction($pdo, static function () use ($pdo, $version): void {
+        if ((int)$pdo->query($version)->fetchColumn() >= 10) return;
+        $pdo->exec("CREATE TABLE profile_avatars (
+            player_id INTEGER PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+            avatar TEXT NOT NULL CHECK(length(avatar) BETWEEN 1 AND 65536)
+        ); UPDATE schema_meta SET value='10' WHERE key='schema_version'");
+    });
+}
+
+// Avatars are small JPEG thumbnails. They stay out of scoring snapshots and exports.
+function saveAvatar(PDO $pdo, int $id, array $body): void
+{
+    if (!array_key_exists('avatar', $body)) return;
+    $value = $body['avatar'];
+    if ($value === '') {
+        $pdo->prepare('DELETE FROM profile_avatars WHERE player_id=?')->execute([$id]);
+        return;
+    }
+    $bytes = is_string($value) && strlen($value) <= 65536 ? base64_decode($value, true) : false;
+    $size = $bytes ? @getimagesizefromstring($bytes) : false;
+    if (!$size || $size[2] !== IMAGETYPE_JPEG || $size[0] !== $size[1] || $size[0] > 256 ||
+        $size[0] < 1 || substr($bytes,-2) !== "\xff\xd9" || base64_encode($bytes) !== $value) {
+        problem(422, 'invalid-avatar', 'Wybierz kwadratową miniaturę JPEG do 256 px i 48 KB.');
+    }
+    $pdo->prepare('INSERT OR REPLACE INTO profile_avatars(player_id,avatar) VALUES(?,?)')->execute([$id,$value]);
+}
+
+function publicProfile(PDO $pdo, int $id): array
+{
+    $image = sqlOne($pdo, 'SELECT avatar FROM profile_avatars WHERE player_id=?', [$id]);
+    return ['avatar'=>$image['avatar'] ?? ''] + normalizePlayer(profileRow($pdo,$id));
+}
+
 function profileFields(array $r): array
 {
     $out=[];
@@ -92,14 +129,16 @@ function saveProfile(PDO $pdo, array $b): array
     if (sqlOne($pdo,'SELECT id FROM players WHERE name=? COLLATE NOCASE AND id<>?',[$v[0],$id])) { problem(409,'player-name-exists','Ta nazwa już istnieje. Nie łączymy profili automatycznie.'); }
     $pdo->prepare('UPDATE players SET name=?,nickname=?,club=?,throwing_hand=?,notes=?,preferred_double=?,hints_enabled=?,is_guest=?,profile_revision=profile_revision+1 WHERE id=?')->execute(array_merge($v,[$id]));
     if (array_key_exists('archived',$b)) { $pdo->prepare('UPDATE players SET archived=? WHERE id=?')->execute([(int)requiredBool($b,'archived'),$id]); }
-    return normalizePlayer(profileRow($pdo,$id));
+    saveAvatar($pdo,$id,$b);
+    return publicProfile($pdo,$id);
 }
 
 function createProfile(PDO $pdo, array $b): array
 {
     $v=profileValues($b); $p=createPlayer($pdo,['name'=>$v[0],'is_guest'=>(bool)($b['is_guest']??false)]);
     $pdo->prepare('UPDATE players SET name=?,nickname=?,club=?,throwing_hand=?,notes=?,preferred_double=?,hints_enabled=?,is_guest=? WHERE id=?')->execute(array_merge($v,[$p['id']]));
-    return normalizePlayer(profileRow($pdo,$p['id']));
+    saveAvatar($pdo,$p['id'],$b);
+    return publicProfile($pdo,$p['id']);
 }
 
 function archiveProfile(PDO $pdo, array $b): array

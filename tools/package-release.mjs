@@ -29,7 +29,7 @@ for(const file of files(join(output,'public'))){
   if(name.endsWith('.js'))assert(!/LoginScreen|current-password|Zaloguj się PIN-em/.test(text),'Legacy login screen in frontend.');
 }
 assert(!existsSync(join(output,'public/.htaccess')),'Preserve the production root .htaccess.');
-const manifest={version,api_schema:9,metrics_version:1,source_commit:commit,source_branch:git('branch','--show-current'),base_commit:baseCommit,created_at:new Date().toISOString(),production_deployed:false,hardware_verified:false,
+const manifest={version,api_schema:10,metrics_version:1,source_commit:commit,source_branch:git('branch','--show-current'),base_commit:baseCommit,created_at:new Date().toISOString(),production_deployed:false,hardware_verified:false,
   changed_files:git('diff','--name-status',baseCommit,commit).split('\n'),preserve:['.htaccess','api/config.local.php','api/data/ (SQLite/WAL/SHM/device-secret.bin)'],
   files:files(output).map(path=>{const data=readFileSync(path);return {path:relative(output,path).replaceAll('\\','/'),bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')};})};
 writeFileSync(join(output,'release-manifest.json'),JSON.stringify(manifest,null,2)+'\n');

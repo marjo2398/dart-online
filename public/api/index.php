@@ -87,7 +87,10 @@ function readJsonBody(): array
         problem(415, 'content-type-required', 'Wyślij dane jako application/json.');
     }
 
-    $bodyLimit = (($_GET['action'] ?? '') === 'local-game-import') ? 2 * 1024 * 1024 : ((($_GET['action'] ?? '') === 'command-recover') ? 65536 : API_MAX_BODY_BYTES);
+    $limits = ['local-game-import'=>2*1024*1024, 'command-recover'=>128*1024,
+        'profile-save'=>96*1024, 'profile-create'=>96*1024];
+    $action = $_GET['action'] ?? '';
+    $bodyLimit = is_string($action) ? ($limits[$action] ?? API_MAX_BODY_BYTES) : API_MAX_BODY_BYTES;
     $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
     if ($length > $bodyLimit) {
         problem(413, 'body-too-large', 'Przesłane dane są zbyt duże.');
@@ -188,7 +191,7 @@ function configureSession(array $config): void
     ini_set('session.use_strict_mode', '1');
     ini_set('session.cookie_httponly', '1');
     ini_set('session.gc_maxlifetime', (string) $lifetime);
-    session_name($sessionName);
+    session_name($sessionName . '_pd15');
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => $cookiePath,
@@ -265,7 +268,7 @@ function migrateDatabase(PDO $pdo): void
     if (tableExists($pdo, 'schema_meta') && (int) $pdo->query("SELECT value FROM schema_meta WHERE key = 'schema_version'")->fetchColumn() >= 3) {
         migrateFormats($pdo);
         migrateOperations($pdo);
-        migrateProfiles($pdo); migrateOffline($pdo); migratePublicAccess($pdo); migratePairing($pdo);
+        migrateProfiles($pdo); migrateOffline($pdo); migratePublicAccess($pdo); migratePairing($pdo); migrateAvatars($pdo);
         return;
     }
     transaction($pdo, static function () use ($pdo): void {
@@ -377,7 +380,7 @@ function migrateDatabase(PDO $pdo): void
     });
     migrateFormats($pdo);
     migrateOperations($pdo);
-    migrateProfiles($pdo); migrateOffline($pdo); migratePublicAccess($pdo); migratePairing($pdo);
+    migrateProfiles($pdo); migrateOffline($pdo); migratePublicAccess($pdo); migratePairing($pdo); migrateAvatars($pdo);
 }
 
 function migrateLegacyThrows(PDO $pdo): void
@@ -636,7 +639,7 @@ function logout(): array
 
 function normalizePlayer(array $row): array
 {
-    return profileFields($row) + [
+    return (array_key_exists('avatar',$row) ? ['avatar'=>$row['avatar'] ?? ''] : []) + profileFields($row) + [
         'id' => (int) $row['id'],
         'name' => (string) $row['name'],
         'games_played' => (int) $row['games_played'],
@@ -655,7 +658,7 @@ function normalizePlayer(array $row): array
 
 function getPlayers(PDO $pdo): array
 {
-    $rows = $pdo->query('SELECT * FROM players WHERE archived=0 AND merged_into IS NULL ORDER BY name COLLATE NOCASE, id')->fetchAll();
+    $rows = $pdo->query('SELECT p.*,a.avatar FROM players p LEFT JOIN profile_avatars a ON a.player_id=p.id WHERE archived=0 AND merged_into IS NULL ORDER BY name COLLATE NOCASE, id')->fetchAll();
     return array_map('normalizePlayer', $rows);
 }
 
@@ -1076,7 +1079,7 @@ try {
     if (in_array($action,['profiles','profile','analysis','match-analysis','history-search','analysis-export'],true)) {
         requireMethod('GET'); assertProfileAdmin($actor); handleAnalysisRead($database,$action,$_GET);
     }
-    if ($action === 'sync-capabilities') { requireMethod('GET'); sendData(['rules_contract'=>LOCAL_RULES_CONTRACT,'formats'=>1,'operations'=>2,'schema'=>9,'version'=>DART_RELEASE,'pairing'=>['digits'=>4,'ttl_seconds'=>300,'recovery'=>1],'apk_url'=>'https://drive.google.com/file/d/1kxv9LRwTBDnY-9yxnZnXDiWS4N4esUUS/view?usp=drivesdk']); }
+    if ($action === 'sync-capabilities') { requireMethod('GET'); sendData(['rules_contract'=>LOCAL_RULES_CONTRACT,'formats'=>1,'operations'=>2,'schema'=>10,'version'=>DART_RELEASE,'pairing'=>['digits'=>4,'ttl_seconds'=>300,'recovery'=>1],'apk_url'=>'https://drive.google.com/file/d/10JKNdYz1AVQAZS_QTn-aEzAqjoxv-Pau/view?usp=drivesdk']); }
     if ($action === 'dashboard') {
         requireMethod('GET');
         sendData(getDashboard($database, $actor['device']['game_id'] ?? null));

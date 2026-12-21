@@ -1,7 +1,7 @@
 import { Activity, ChevronLeft, ChevronRight, Globe, Monitor, Smartphone } from 'lucide-react';
 import { Brand, RouteHint } from './components/Brand';
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, LoaderCircle, Play, Plus, Target, Settings2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, LoaderCircle, Play, Target, Settings2 } from 'lucide-react';
 import { api, messageFrom } from './api';
 import Matches from './components/Matches';
 import AnalysisLibrary from './components/Analysis';
@@ -114,7 +114,8 @@ export default function App() {
   const offset = choices.indexOf(start);
   const shift = (delta:number) => setStart(choices[(choices.indexOf(start)+delta+3)%3]);
   const home = page==='home';
-  const subpage = !home && page !== 'setup' && page !== 'settings';
+  if (page === 'settings') return <main><AppSettings onBack={() => navigate('home')} backLabel="Wróć na start" /></main>;
+  const subpage = !home && page !== 'setup';
   const footer = (
     <footer className="pd-footer"><span><Globe/>Panel publiczny · Bez logowania</span>
       {resume && <button onClick={()=>openGame(resume.id,true)} disabled={busy}><Monitor/>Tryb TV</button>}
@@ -167,12 +168,10 @@ export default function App() {
       </>}
       {page === 'stats' && <AnalysisLibrary selectedPlayer={statsPlayer} onOpenGame={openGame}
         defaultPlayer={dashboard.history.find(g => !g.decision)?.player1.id ?? dashboard.players[0]?.id} />}
-      {page === 'settings' && <button className="button button-primary pd-new" onClick={()=>navigate('setup')}><Plus/>Nowa gra</button>}
       {page === 'setup' && <><button className="button button-ghost back-link" onClick={() => navigate('home')}><ArrowLeft />Start</button>{dashboard.players.length < 2 && <section className="panel"><p>Do nowej gry potrzebujesz dwóch aktywnych profili.</p><button className="button button-primary" onClick={() => navigate('profiles')}>Dodaj graczy</button></section>}<GameSetup start={start} players={dashboard.players} templates={dashboard.templates} busy={writesBlocked} run={locked} onCreated={openSnapshot} refresh={refreshDashboard} /></>}
-      {page === 'games' && <Matches games={dashboard.active_games} busy={writesBlocked} onNew={() => navigate('setup')} onOpen={openGame} onDelete={deleteGame} />}
+      {page === 'games' && <Matches players={dashboard.players} games={dashboard.active_games} busy={writesBlocked} onNew={() => navigate('setup')} onOpen={openGame} onDelete={deleteGame} />}
       {page === 'profiles' && <Profiles initialSelected={profile} refreshDashboard={refreshDashboard}
         onStatistics={id => navigate('stats', id)} />}
-      {page === 'settings' && <AppSettings/>}
       {page === 'connections' && <Devices />}
     </div>
     {(home || subpage) && footer}

@@ -2,10 +2,28 @@ import { useEffect, useState, type RefObject } from 'react';
 import { api, messageFrom } from '../api';
 import type { CheckoutHints, GameSnapshot } from '../types';
 
-export default function ScoreEntry({ value, onChange, mode, disabled, remaining, onSubmit, inputRef }: {
+// Include only completed regular visits and leave all checkout and bust decisions to manual entry.
+function suggestedScores(snapshot: GameSnapshot, remaining: number) {
+  const count = new Map<number, number>();
+  let visits = 0;
+  for (let i = snapshot.visits.length - 1; i >= 0 && visits < 30; i--) {
+    const v = snapshot.visits[i];
+    if (v.player_id !== snapshot.game.current_player_id || !v.is_complete || v.is_checkout || v.is_bust) continue;
+    visits++;
+    count.set(v.applied_score, (count.get(v.applied_score) ?? 0) + 1);
+  }
+  const recent = [...count.keys()].sort((a,b) => count.get(b)! - count.get(a)!);
+  const options = new Set([...recent, 26, 41, 45, 60, 81, 85, 100, 140, 180, 20, 10, 5, 1]);
+  const minimumLeft = snapshot.game.config.scoring.out === 'straight' ? 1 : 2;
+  return [...options].filter(n => n > 0 && n <= remaining - minimumLeft).slice(0, 6);
+}
+
+export default function ScoreEntry({ value, onChange, mode, disabled, remaining, onSubmit, inputRef, snapshot, onQuick, onMiss }: {
   value: string; onChange: (v: string) => void; mode: 'score' | 'remaining';
   disabled: boolean; remaining: number; onSubmit: () => void; inputRef: RefObject<HTMLInputElement | null>;
+  snapshot: GameSnapshot; onQuick: (score: number) => void; onMiss: () => void;
 }) {
+  const scores = suggestedScores(snapshot, remaining);
   const preview = value === '' ? null : mode === 'score' ? remaining - Number(value) : Number(value);
   const digit = (key: string) => onChange((value === '0' ? key : value+key).slice(0,5));
   return <form className="score-entry" onSubmit={e => { e.preventDefault(); if (!disabled && value !== '') onSubmit(); }} onKeyDown={e => {
@@ -25,10 +43,18 @@ export default function ScoreEntry({ value, onChange, mode, disabled, remaining,
       <input ref={inputRef} id="visit-score" inputMode="none" type="text" readOnly autoComplete="off" value={value} disabled={disabled} placeholder={mode === 'score' ? '0–180' : String(remaining)} aria-describedby="score-preview" />
       <button type="button" className="button button-secondary" disabled={disabled || value === ''} aria-label="Usuń ostatnią cyfrę" onClick={() => onChange(value.slice(0,-1))}>⌫</button>
     </div>
-    <p id="score-preview" aria-live="polite" className="score-preview">{mode === 'score' ? 'Zdobyte w wizycie' : 'Pozostało po wizycie'} · podgląd pozostało: <strong>{preview ?? '—'}</strong></p>
-    {mode === 'score' && <div className="popular-scores" aria-label="Popularne wyniki">{[26,41,45,60,81,85,100,140,180].filter(n=>n<=85||remaining>=n).map(n => <button className="button button-secondary" type="button" key={n} disabled={disabled} onClick={() => onChange(String(n))}>{n}</button>)}</div>}
-    <div className="numeric-pad">{['1','2','3','4','5','6','7','8','9','CLR','0'].map(key => <button key={key} type="button" className="button button-secondary" aria-label={key==='CLR'?'Wyczyść wpis':key} disabled={disabled} onClick={() => key==='CLR'?onChange(''):digit(key)}>{key}</button>)}<button type="submit" className="button button-primary" disabled={disabled || value === ''} aria-label="Zatwierdź wynik">OK</button></div>
-    <small className="keyboard-hint">Enter = OK · Backspace = usuń cyfrę · Escape = CLR. Zapis dopiero po zatwierdzeniu.</small>
+    <p id="score-preview" aria-live="polite" className="score-preview">{mode === 'score' ? 'Zdobyte' : 'Pozostało po wizycie'} · po zapisie <strong>{preview ?? '—'}</strong></p>
+    {!!scores.length && <div className="popular-scores" aria-label="Szybkie wyniki kończą kolejkę">
+      {scores.map(n=><button className="button button-secondary" type="button" key={n}
+        disabled={disabled} title="Zapisz wynik i zakończ kolejkę" onClick={e=>{if(e.detail<2)onQuick(n);}}>{mode==='score'?n:remaining-n}</button>)}
+    </div>}
+    <div className="numeric-pad">
+      {['1','2','3','4','5','6','7','8','9'].map(key=><button key={key} type="button" className="button button-secondary" disabled={disabled} onClick={()=>digit(key)}>{key}</button>)}
+      <button type="button" className="button button-secondary" disabled={disabled} title="Trzy pudła, koniec kolejki" onClick={e=>{if(e.detail<2)onMiss();}}>MISS</button>
+      <button type="button" className="button button-secondary" disabled={disabled} onClick={()=>digit('0')}>0</button>
+      <button type="submit" className="button button-primary" disabled={disabled || value === ''} aria-label="Zatwierdź wynik">OK</button>
+    </div>
+    <small className="keyboard-hint">Enter = OK · Backspace = usuń cyfrę · Escape = wyczyść</small>
   </form>;
 }
 

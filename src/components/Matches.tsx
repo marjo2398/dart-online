@@ -1,5 +1,6 @@
+import { Avatar } from './Avatar';
 import { Activity, ChevronDown, Pause, Play, Plus, Trash2 } from 'lucide-react';
-import type { GameSummary } from '../types';
+import type { GameSummary, Player } from '../types';
 import { originLabel } from '../presentation';
 import AnalysisLibrary from './Analysis';
 import { PageTitle } from './DashboardUi';
@@ -7,13 +8,14 @@ import { phaseNames } from './MatchManagement';
 
 interface MatchesProps {
   games: GameSummary[];
+  players: Player[];
   busy: boolean;
   onNew: () => void;
   onOpen: (id: number) => void;
   onDelete: (id: number) => void;
 }
 
-export default function Matches({ games, busy, onNew, onOpen, onDelete }: MatchesProps) {
+export default function Matches({ games, players, busy, onNew, onOpen, onDelete }: MatchesProps) {
   return <>
     <PageTitle title="Mecze">
       <button className="pd-primary" onClick={onNew} disabled={busy}><Plus />Nowy mecz</button>
@@ -41,7 +43,7 @@ export default function Matches({ games, busy, onNew, onOpen, onDelete }: Matche
             {[game.player1, game.player2].map(player => {
               const active = playing && player.id === game.current_player_id;
               return <div key={player.id} className={'pd-row pd-player' + (active ? ' on' : '')}>
-                <strong>{active && <span className="sr-only">Rzuca </span>}{player.name}</strong>
+                <strong><Avatar player={players.find(p=>p.id===player.id)}/>{active && <span className="sr-only">Rzuca </span>}{player.name}</strong>
                 <b>{sets ? player.sets : player.legs}</b><b>{player.remaining}</b>
               </div>;
             })}

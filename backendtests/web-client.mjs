@@ -77,7 +77,7 @@ try {
   assert.equal(restarted.currentWriteState(), 'unknown');
   assert.equal((await restarted.retryPending()).name, 'MISSING DATA');
   assert.equal(seen.at(-1), seen.at(-2));
-  const storageKey = 'dart-online.pending-command.v3';
+  const storageKey = 'dart-online.pending-command.pd15';
   for (const damaged of ['', '{', '{"action":"x","body":{"command_id":"bad"}}']) {
     storage.set(storageKey, damaged);
     const count = seen.length;

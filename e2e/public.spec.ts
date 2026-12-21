@@ -67,14 +67,16 @@ test('create profiles and start a game through the real API', async ({ page, loc
   await page.evaluate(()=>document.fonts.ready);
   await page.screenshot({path:info.outputPath('match.png'),fullPage:true});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const preset = page.getByRole('button', { name: '60', exact: true });
-  await preset.focus();
-  await preset.press('Enter');
-  await expect(page.getByRole('textbox', { name: 'Wynik wizyty' })).toHaveValue('60');
+  const keypad = page.locator('.numeric-pad');
+  const input = page.getByRole('textbox', { name: 'Wynik wizyty' });
+  await keypad.getByRole('button', { name: '6', exact: true }).press('Enter');
+  await keypad.getByRole('button', { name: '0', exact: true }).press('Enter');
+  await expect(input).toHaveValue('60');
   await page.getByRole('button', { name: 'Usuń ostatnią cyfrę' }).press('Enter');
-  await expect(page.getByRole('textbox', { name: 'Wynik wizyty' })).toHaveValue('6');
-  await page.locator('.numeric-pad').getByRole('button', { name: '0', exact: true }).press('Enter');
-  await page.getByRole('button',{name:'Zatwierdź wynik'}).click();
+  await expect(input).toHaveValue('6');
+  await input.press('Escape');
+  await page.getByRole('button',{name:'60',exact:true}).press('Enter');
+  await expect(input).toHaveValue('');
   await expect(page.getByText('241',{exact:true})).toBeVisible();
   for(const [score,left] of [[100,201],[117,124],[115,86]]){
     for(const digit of String(score)) await page.locator('.numeric-pad').getByRole('button',{name:digit,exact:true}).click();
@@ -83,6 +85,7 @@ test('create profiles and start a game through the real API', async ({ page, loc
     await expect(page.getByText(String(left),{exact:true})).toBeVisible();
   }
   await expect(page.locator('.pd-route')).toBeVisible();
+  await expect(page.locator('.popular-scores button').first()).toHaveText('117');
   await page.screenshot({path:info.outputPath('finish.png'),fullPage:true});
   await page.getByRole('button',{name:'Tryb TV'}).click();
   await expect(page.getByRole('button',{name:'Zatwierdź wynik'})).toHaveCount(0);
@@ -126,6 +129,44 @@ async function createMatch(page: Page, localUrl: string) {
   return { match, first, second, post };
 }
 
+test('MISS completes a turn and leaves the score unchanged', async ({page,localUrl}, info)=>{
+  const { match }=await createMatch(page,localUrl);
+  await page.goto(localUrl+'#game='+match.game.id);
+  const saved=page.waitForResponse(r=>r.url().includes('action=dart-create'));
+  await page.getByRole('button',{name:'MISS',exact:true}).click();
+  const after=(await (await saved).json()).data;
+  expect(after.game.current_player_id).not.toBe(match.game.current_player_id);
+  expect(after.visits.at(-1)).toMatchObject({is_complete:true,applied_score:0,darts_used:3});
+  await expect(page.locator('.pd-last-visit')).toContainText('· 0');
+  await page.getByRole('button',{name:'Statystyki'}).click();
+  await expect(page.getByRole('heading',{name:'Porównanie zawodników'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath('report.png'),fullPage:true});
+  await page.getByRole('button',{name:'Wróć do meczu'}).click();
+  await page.getByRole('button',{name:'Działania'}).click();
+  await page.getByRole('button',{name:'Ustawienia aplikacji'}).click();
+  await expect(page.getByRole('link',{name:/Pobierz aktualne/})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath('settings.png'),fullPage:true});
+  await page.getByRole('combobox',{name:'Domyślne wpisywanie'}).selectOption('remaining');
+  await page.getByRole('button',{name:'Wróć do meczu'}).click();
+  await expect(page.getByRole('textbox',{name:'Pozostało po wizycie'})).toBeVisible();
+  await page.locator('.popular-scores').getByRole('button',{name:'241',exact:true}).click();
+  await expect(page.locator('.pd-last-visit')).toContainText('· 60');
+  await page.locator('.pd-last-visit').click();
+  await expect(page.getByRole('heading',{name:'Historia i korekty',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Wszystkie działania'}).click();
+  await page.getByRole('button',{name:'Ustawienia',exact:true}).click();
+  await page.getByRole('combobox',{name:'Wpisywanie punktów'}).selectOption('darts');
+  await page.getByRole('button',{name:'Wróć do meczu'}).click();
+  await page.getByRole('button',{name:'S15',exact:true}).click();
+  await expect(page.getByText(/Trwa częściowa wizyta/)).toBeVisible();
+  const filled=page.waitForResponse(r=>r.url().includes('action=dart-create'));
+  await page.getByRole('button',{name:/MISS · zakończ/}).click();
+  const final=(await (await filled).json()).data;
+  expect(final.visits.at(-1)).toMatchObject({is_complete:true,applied_score:15,darts_used:3});
+});
+
 test('stopping voice input discards a late result without changing the score', async ({ page, localUrl }) => {
   const { match } = await createMatch(page, localUrl);
   await page.addInitScript(() => {
@@ -158,7 +199,8 @@ test('unchanged, offline and resumed game requires a fresh read before scoring',
   expect((await unchanged).request().headers()['if-none-match']).toBeTruthy();
   const input = page.getByRole('textbox', { name: 'Wynik wizyty' });
   await expect(input).toBeEnabled();
-  await page.getByRole('button', { name: '60', exact: true }).click();
+  await input.press('6');
+  await input.press('0');
   await page.route(url => isGame(url.href), route => route.abort('internetdisconnected'));
   const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('dart-refresh')));
   await refresh();
@@ -241,6 +283,12 @@ test('dashboard pages show real results, history, profile filters and pairing', 
   await nav.getByRole('button', { name: 'Gracze' }).click();
   await page.getByRole('button', { name: 'Alicja' }).click();
   await expect(page.locator('.pd-profile dd').first()).toHaveText('6');
+  await page.getByRole('button',{name:'Edytuj profil'}).click();
+  await page.getByLabel('Zdjęcie profilowe').setInputFiles('backendtests/fixtures/avatar.jpg');
+  await expect(page.locator('.pd-photo img')).toBeVisible();
+  await page.getByRole('button',{name:'Zapisz profil'}).click();
+  await expect(page.locator('.pd-roster img')).toHaveCount(1);
+  await expect(page.locator('.pd-profile h2 img')).toBeVisible();
   await capture('players');
   await page.getByRole('searchbox').fill('bart');
   await expect(page.locator('.pd-profile h2')).toHaveText('Bartosz');
@@ -261,6 +309,11 @@ test('dashboard pages show real results, history, profile filters and pairing', 
   await expect(page.locator('.pd-plot button')).toHaveCount(5);
   await page.getByRole('button', { name: 'Porównaj graczy' }).click();
   await expect(page.locator('.pd-library .pd-table').first().locator('tbody tr')).toHaveCount(2);
+  await expect(page.locator('.pd-duel .summary-comparison tbody tr')).toHaveCount(8);
+  const pair = page.locator('.pd-pair select');
+  await expect(pair).toHaveCount(2);
+  expect(await pair.first().inputValue()).not.toBe(await pair.last().inputValue());
+  await expect(page.locator('.pd-history img').first()).toBeAttached();
   await nav.getByRole('button', { name: 'Połączenia', exact: true }).click();
   await expect(page.getByText('Brak urządzeń z aktywnym dostępem.')).toBeVisible();
   await expect(page.getByLabel('Rola').locator('option')).toHaveCount(1);

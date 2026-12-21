@@ -256,9 +256,15 @@ function runCommand(PDO $pdo, string $action, array $body): array
             bumpGame($pdo,$gameId);
             rebuildAllPlayerStats($pdo);
         }
+        // Keep thumbnails out of both audit columns. Deduplication still hashes the entire request.
+        $auditBody = $body;
+        unset($auditBody['avatar']);
+        if ($action === 'local-game-import') {
+            foreach ($auditBody['players'] as $i => $ignored) unset($auditBody['players'][$i]['avatar']);
+        }
         $pdo->prepare('INSERT INTO audit(actor,command_id,game_id,action,target_id,original,actor_context,details_json) VALUES (?,?,?,?,?,?,?,?)')->execute([
             $actor['actor'],$commandId,$gameId,$action,$target === null ? null : (string) $target,
-            canonicalJson($before ?? ['input'=>array_diff_key($body,['command_id'=>true])]),canonicalJson(actorContext($actor)),canonicalJson(['input'=>$body])
+            canonicalJson($before ?? ['input'=>array_diff_key($auditBody,['command_id'=>true])]),canonicalJson(actorContext($actor)),canonicalJson(['input'=>$auditBody])
         ]);
         if ($gameId !== null && !in_array($action,['game-delete','game-rematch'],true)) { $result = fetchGameSnapshot($pdo,$gameId); }
         $pdo->prepare('INSERT INTO commands(actor,command_id,payload_hash,action,game_id,result) VALUES (?,?,?,?,?,?)')->execute([
@@ -324,6 +330,11 @@ function recordDart(PDO $pdo, array $body, array $actor, ?string $observationId)
     if ($snapshot['game']['current_player_id'] !== $player) { problem(409,'wrong-player-turn','Rzuca inny zawodnik.'); }
     $partial = $snapshot['partial_visit'];
     $used = ($partial['darts_used'] ?? 0) + 1;
+    $fill = $body['fill_visit'] ?? false;
+    if (!is_bool($fill) || ($fill && ($body['field'] !== 'MISS' || $observationId !== null ||
+        isset($body['target']) || isset($body['checkout_attempt'])))) {
+        problem(422,'invalid-miss','Tylko ręczne pudło może uzupełnić kolejkę.');
+    }
     $values = [0,0,$used,0,0,0];
     if ($partial) {
         $visitId = $partial['id'];
@@ -333,11 +344,16 @@ function recordDart(PDO $pdo, array $body, array $actor, ?string $observationId)
             ->execute(array_merge($values,[$id,$snapshot['game']['current_leg'],$snapshot['game']['context']['visit_no'],$player]));
         $visitId = (int)$pdo->lastInsertId();
     }
-    $dartId = uuid();
-    $pdo->prepare('INSERT INTO darts(id,game_id,leg_no,visit_id,visit_no,player_id,dart_no,field,source,device_id,observation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)')->execute([
-        $dartId,$id,$snapshot['game']['current_leg'],$visitId,$snapshot['game']['context']['visit_no'],$player,$used,$body['field'],
-        $observationId !== null ? 'camera-confirmed' : 'manual',$actor['device']['id'] ?? null,$observationId
-    ]);
+    // One command, one revision. Keep earlier darts and complete only this visit.
+    $insert = $pdo->prepare('INSERT INTO darts(id,game_id,leg_no,visit_id,visit_no,player_id,dart_no,field,source,device_id,observation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+    $last = $fill ? 3 : $used;
+    for ($number = $used; $number <= $last; $number++) {
+        $dartId = uuid();
+        $insert->execute([
+            $dartId,$id,$snapshot['game']['current_leg'],$visitId,$snapshot['game']['context']['visit_no'],$player,$number,$body['field'],
+            $observationId !== null ? 'camera-confirmed' : 'manual',$actor['device']['id'] ?? null,$observationId
+        ]);
+    }
     recalculateDartVisit($pdo,$id,$visitId);
     persistCompletion($pdo,$id);
     return ['dart_id'=>$dartId];

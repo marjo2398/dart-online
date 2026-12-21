@@ -19,7 +19,7 @@ function ObservationRow({ observation, snapshot, disabled, run, detail }: { obse
   </article>;
 }
 
-export default function DartControls({ snapshot, disabled, run, detailed = false, view = 'all' }: { snapshot: GameSnapshot; disabled: boolean; run: (operation: () => Promise<GameSnapshot>) => Promise<void>; detailed?:boolean; view?:'all'|'darts'|'connections'|'history' }) {
+export default function DartControls({ snapshot, disabled, run, onMiss, detailed = false, view = 'all' }: { onMiss?: () => void; snapshot: GameSnapshot; disabled: boolean; run: (operation: () => Promise<GameSnapshot>) => Promise<void>; detailed?:boolean; view?:'all'|'darts'|'connections'|'history' }) {
   const scoreDisabled = disabled || snapshot.game.operation_state !== 'playing' || !snapshot.permissions.includes('score');
   const [multiplier, setMultiplier] = useState('S');
   const [cameraId, setCameraId] = useState(snapshot.game.active_camera_id ?? '');
@@ -37,7 +37,7 @@ export default function DartControls({ snapshot, disabled, run, detailed = false
       <p>Wizyta {snapshot.game.context.visit_no} · lotka {snapshot.game.context.dart_no}/3. Wynik zatwierdza serwer.</p>
       <div className="multiplier-switch">{['S', 'D', 'T'].map(m => <button className={`button ${m === multiplier ? 'button-primary' : 'button-secondary'}`} type="button" key={m} aria-pressed={m === multiplier} disabled={disabled} onClick={() => setMultiplier(m)}>{m === 'S' ? 'Single' : m === 'D' ? 'Double' : 'Triple'}</button>)}</div>
       <div className="dart-grid">{Array.from({ length: 20 }, (_, i) => i + 1).map(n => <button type="button" key={n} className="button button-secondary" disabled={scoreDisabled} onClick={e => { if(e.detail<2) dart(multiplier + n); }}>{multiplier}{n}</button>)}</div>
-      <div className="secondary-controls">{['25', '50', 'MISS'].map(hit => <button type="button" key={hit} className="button button-secondary" disabled={scoreDisabled} onClick={e => { if(e.detail<2) dart(hit); }}>{hit==='MISS'?'Pudło lotki':hit}</button>)}</div>
+      <div className="secondary-controls">{['25', '50', 'MISS'].map(hit => <button type="button" key={hit} className="button button-secondary" disabled={scoreDisabled} onClick={e => { if(e.detail<2) dart(hit); }}>{hit==='MISS'?'Pudło lotki':hit}</button>)}{onMiss && <button type="button" className="button button-primary" disabled={scoreDisabled} onClick={e=>{if(e.detail<2)onMiss();}}>MISS · zakończ kolejkę</button>}</div>
       {snapshot.partial_visit && <p className="sync-warning">Trwa częściowa wizyta. Aby wpisać sumę całej wizyty, dokończ lotki albo je jawnie cofnij.</p>}
     </section>}
     {(view==='all'||view==='connections')&&<section className="panel">

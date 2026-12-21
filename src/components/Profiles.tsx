@@ -1,3 +1,4 @@
+import { Avatar, AvatarInput } from './Avatar';
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronRight, Crosshair, Hand, Pencil, Plus, Settings, Settings2, Target } from 'lucide-react';
 import { api, messageFrom } from '../api';
@@ -88,7 +89,7 @@ export default function Profiles({ refreshDashboard, onStatistics, initialSelect
         <div className="pd-roster">
           {filtered.map(p => <button key={p.id} disabled={busy} aria-pressed={current?.id === p.id}
             onClick={() => setSelected(p.id)} title={'Profil #' + p.id}>
-            <span>{p.name}{p.is_guest && <small> · gość</small>}{!!p.merged_into && <small> → #{p.merged_into}</small>}</span>
+            <span><Avatar player={p} />{p.name}{p.is_guest && <small> · gość</small>}{!!p.merged_into && <small> → #{p.merged_into}</small>}</span>
             <ChevronRight />
           </button>)}
         </div>
@@ -116,6 +117,7 @@ function ProfileCard({ id, players, disabled, run, onStatistics, selectTarget }:
   const [draft, setDraft] = useState<Player | null>(null);
   const [metrics, setMetrics] = useState<AnalysisMetrics | null | undefined>();
   const [error, setError] = useState('');
+  const [loadingPhoto,setLoadingPhoto] = useState(false);
   const [editing, setEditing] = useState(false);
   const [target, setTarget] = useState('');
   const [reason, setReason] = useState('');
@@ -137,23 +139,25 @@ function ProfileCard({ id, players, disabled, run, onStatistics, selectTarget }:
   }, [id, players]);
 
   if (!draft || !detail) return error ? <p role="alert">{error}</p> : <p role="status">Wczytywanie profilu…</p>;
-  const set = (key: keyof Player, value: unknown) => setDraft({ ...draft, [key]: value });
+  const set = (key: keyof Player, value: unknown) => setDraft(prev => prev && ({ ...prev, [key]: value }));
   const player = detail.player;
   const hand = ({right:'Prawa', left:'Lewa', both:'Obie'} as Record<string, string>)[player.throwing_hand ?? ''];
   return <section className="pd-surface pd-profile" aria-label="Profil gracza">
     <div className="pd-between">
-      <h2>{player.name}</h2>
-      {!player.merged_into && <button className="pd-outline" aria-expanded={editing}
+      <h2><Avatar player={player} />{player.name}</h2>
+      {!player.merged_into && <button className="pd-outline" disabled={loadingPhoto} aria-expanded={editing}
         onClick={() => { setEditing(!editing); setDraft(player); }}><Pencil />{editing ? 'Anuluj' : 'Edytuj profil'}</button>}
     </div>
     {error && <p role="alert">{error}</p>}
     {editing && <div className="pd-editor">
       <p>Zmiany w profilu są widoczne dla wszystkich użytkowników panelu.</p>
-      <form onSubmit={e=>{e.preventDefault();void run(async () => { await api.saveProfile(draft); setEditing(false); });}}><div className="analysis-filters">
+      <form onSubmit={e=>{e.preventDefault();if(!loadingPhoto)void run(async () => { await api.saveProfile(draft); setEditing(false); });}}>
+        <AvatarInput player={draft} loading={loadingPhoto} setLoading={setLoadingPhoto} change={image=>set('avatar',image)} />
+        <div className="analysis-filters">
         {([['name','Nazwa wyświetlana',40],['nickname','Pseudonim',120],['club','Klub / drużyna (metadane)',160]] as const).map(([key,label,max])=><label key={key}>{label}<input value={draft[key]??''} maxLength={max} required={key==='name'} onChange={e=>set(key,e.target.value)}/></label>)}
         <label>Ręka rzucająca<select value={draft.throwing_hand??''} onChange={e=>set('throwing_hand',e.target.value||null)}>{[['','Brak danych'],['right','Prawa'],['left','Lewa'],['both','Obie']].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Preferowany double<select value={draft.preferred_double??''} onChange={e=>set('preferred_double',e.target.value||null)}><option value="">Brak ustawienia</option>{Array.from({length:20},(_,i)=>`D${i+1}`).concat('50').map(v=><option key={v}>{v}</option>)}</select></label>
         <label>Podpowiedzi<select value={draft.hints_enabled===null?'':String(draft.hints_enabled)} onChange={e=>set('hints_enabled',e.target.value===''?null:e.target.value==='true')}><option value="">Brak ustawienia (wyłączone)</option><option value="false">Wyłączone</option><option value="true">Włączone</option></select></label><label><input type="checkbox" checked={draft.is_guest} onChange={e=>set('is_guest',e.target.checked)}/> Gość — odznacz, aby przekształcić w trwały profil</label><label>Notatka<textarea maxLength={1000} value={draft.notes??''} onChange={e=>set('notes',e.target.value)}/></label>
-      </div><button className="button button-primary" disabled={disabled}>Zapisz profil</button></form>
+      </div><button className="button button-primary" disabled={disabled || loadingPhoto}>Zapisz profil</button></form>
     </div>}
     <dl className="pd-numbers" aria-label="Zakończone mecze we wszystkich formatach">
       <div><dt>Mecze</dt><dd>{metrics === undefined ? '—' : metrics?.games ?? 0}</dd></div>
@@ -164,6 +168,9 @@ function ProfileCard({ id, players, disabled, run, onStatistics, selectTarget }:
     {player.merged_into ? <p>Ten profil jest aliasem. Zachowano historię ID #{id}.
       <button className="pd-link" onClick={() => selectTarget(detail.canonical_id)}>Otwórz profil #{detail.canonical_id}</button></p> : <>
       <dl className="pd-attributes">
+        {player.nickname && <div><dt>Pseudonim</dt><dd>{player.nickname}</dd></div>}
+        {player.club && <div><dt>Klub</dt><dd>{player.club}</dd></div>}
+        {player.notes && <div><dt>Notatka</dt><dd>{player.notes}</dd></div>}
         <div><dt><Hand />Ręka rzucająca</dt><dd>{hand ?? 'Brak danych'}</dd></div>
         <div><dt><Crosshair />Ulubiony double</dt><dd>{player.preferred_double || '—'}</dd></div>
         <div><dt><Settings2 />Podpowiedzi zejść</dt><dd>{player.hints_enabled ? 'Włączone' : 'Wyłączone'}</dd></div>

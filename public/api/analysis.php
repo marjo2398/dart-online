@@ -264,13 +264,13 @@ function handleAnalysisRead(PDO $pdo, string $action, array $q): void
 {
     if ($action==='profiles') {
         $query=optionalText($q,'q',200) ?? ''; $state=$q['state'] ?? 'all'; if (!in_array($state,['all','active','archived','guest'],true)) { problem(422,'invalid-filter','Stan profilu jest nieprawidłowy.'); }
-        $rows=sqlRows($pdo,'SELECT * FROM players WHERE name LIKE ? OR nickname LIKE ? OR club LIKE ? ORDER BY name COLLATE NOCASE,id',['%'.$query.'%','%'.$query.'%','%'.$query.'%']);
+        $rows=sqlRows($pdo,'SELECT p.*,a.avatar FROM players p LEFT JOIN profile_avatars a ON a.player_id=p.id WHERE name LIKE ? OR nickname LIKE ? OR club LIKE ? ORDER BY name COLLATE NOCASE,id',['%'.$query.'%','%'.$query.'%','%'.$query.'%']);
         $rows=array_values(array_filter($rows,static fn(array $p):bool=>$state==='all' || ($state==='active' && !$p['archived'] && $p['merged_into']===null) || ($state==='archived' && $p['archived']) || ($state==='guest' && $p['is_guest'])));
         sendData(['players'=>array_map('normalizePlayer',$rows)]);
     }
     if ($action==='profile') {
         $id=requiredInt($q,'id',1,PHP_INT_MAX); $ids=profileIds($pdo,$id); $ph=implode(',',array_fill(0,count($ids),'?'));
-        sendData(['player'=>normalizePlayer(profileRow($pdo,$id)),'canonical_id'=>canonicalPlayer($pdo,$id),'alias_ids'=>$ids,'merges'=>sqlRows($pdo,"SELECT * FROM profile_merges WHERE source_id IN ($ph) OR target_id IN ($ph) ORDER BY id",array_merge($ids,$ids)),'equipment'=>sqlRows($pdo,"SELECT * FROM equipment WHERE player_id IN ($ph) ORDER BY id",$ids)]);
+        sendData(['player'=>publicProfile($pdo,$id),'canonical_id'=>canonicalPlayer($pdo,$id),'alias_ids'=>$ids,'merges'=>sqlRows($pdo,"SELECT * FROM profile_merges WHERE source_id IN ($ph) OR target_id IN ($ph) ORDER BY id",array_merge($ids,$ids)),'equipment'=>sqlRows($pdo,"SELECT * FROM equipment WHERE player_id IN ($ph) ORDER BY id",$ids)]);
     }
     if ($action==='history-search') { sendData(historyPage($pdo,$q)); }
     if ($action==='match-analysis' || (isset($q['game_id']) && $action==='analysis-export')) {

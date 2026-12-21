@@ -14,7 +14,7 @@ export function actorLabel(raw?: string): string {
   return 'Starszy zapis bez metadanych sesji';
 }
 
-export default function MatchManagement({ snapshot, disabled, run, onRematch }: { snapshot: GameSnapshot; disabled: boolean; run: (operation: () => Promise<GameSnapshot>) => Promise<void>; onRematch: (s: GameSnapshot) => void }) {
+export default function MatchManagement({ snapshot, disabled, run, onRematch, showRematch }: { showRematch?: boolean; snapshot: GameSnapshot; disabled: boolean; run: (operation: () => Promise<GameSnapshot>) => Promise<void>; onRematch: (s: GameSnapshot) => void }) {
   const [action, setAction] = useState<'game-adjudicate' | 'result-confirm' | 'result-reopen' | ''>('');
   const [reason, setReason] = useState(''); const [kind, setKind] = useState<AdministrativeDecision['kind']>('surrender');
   const [winner, setWinner] = useState(snapshot.players[1].id); const [award, setAward] = useState(false); const [a1, setA1] = useState(0); const [a2, setA2] = useState(1);
@@ -45,7 +45,7 @@ export default function MatchManagement({ snapshot, disabled, run, onRematch }: 
         <div className="secondary-controls"><button type="submit" className="button button-primary" disabled={!reason.trim()}>Potwierdź tę decyzję</button><button type="button" className="button button-secondary" onClick={() => setAction('')}>Anuluj</button></div>
       </fieldset>
     </form>}
-    <details><summary>Rewanż — osobny mecz</summary><fieldset disabled={disabled}>
+    <details id="rematch-options" open={showRematch}><summary>Rewanż — osobny mecz</summary><fieldset disabled={disabled}>
       <label><input type="checkbox" checked={swap} onChange={e => { setSwap(e.target.checked); setBullKnown(false); }} /> Zamień strony zawodników</label>
       <label>Początek rewanżu<select value={method} onChange={e => { setMethod(e.target.value as MatchConfig['starters']['method']); setBullKnown(false); }}><option value="fixed">Wskaż zawodnika</option><option value="random">Losowanie serwera</option><option value="bull_off">Wynik rzeczywistego bull-off</option></select></label>
       {method !== 'random' && <label>{method === 'bull_off' ? 'Zwycięzca bull-off' : 'Rozpoczynający'}<select value={method === 'bull_off' && !bullKnown ? '' : starter} onChange={e => { setStarter(Number(e.target.value)); setBullKnown(true); }}><option value="" disabled>Wskaż wynik przy tarczy</option>{(swap ? [...snapshot.players].reverse() : snapshot.players).map((p,i) => <option key={p.id} value={i+1}>{p.name}</option>)}</select></label>}

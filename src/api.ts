@@ -15,7 +15,7 @@ export class ApiError extends Error {
 }
 export interface PendingCommand { action: string; body: Record<string, unknown>; created_at: string }
 export type WriteState = 'idle' | 'pending' | 'saved' | 'rejected' | 'unknown';
-const pendingKey = 'dart-online.pending-command.v3';
+const pendingKey = 'dart-online.pending-command.pd15';
 let csrfToken: string | null = null;
 let inFlight = false;
 let writeState: WriteState = 'idle';

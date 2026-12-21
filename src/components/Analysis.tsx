@@ -1,5 +1,7 @@
+import { Avatar } from './Avatar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Calendar, ChevronDown, Download, Layers, Settings2, UserRound } from 'lucide-react';
+import { DetailHeader } from './Brand';
+import { Activity, BookOpen, ChartNoAxesCombined, FileText, History, Info, Printer, RefreshCw, ArrowUpRight, Calendar, ChevronDown, Download, Layers, Settings2, UserRound } from 'lucide-react';
 import { PageTitle, PlayerSearch, averageLabel } from './DashboardUi';
 import ScoreCharts from './ScoreCharts';
 import { api, downloadAnalysis, messageFrom } from '../api';
@@ -21,7 +23,7 @@ const number=(v:number | null, digits=2)=>v===null || v===undefined?'Brak danych
 function ExportButtons({filters}:{filters:AnalysisFilters}) {
   const [error,setError]=useState(''); const [busy,setBusy]=useState(false);
   const save=async(format:'json'|'csv',dataset:string)=>{if(busy)return;setBusy(true);setError('');try{await downloadAnalysis(filters,format,dataset);}catch(e){setError(messageFrom(e));}finally{setBusy(false);}};
-  return <div className="export-buttons no-print"><span>Eksport bieżących filtrów:</span>{[['CSV zestawienie','csv','summary'],['CSV wizyty','csv','visits'],['CSV lotki','csv','darts'],['JSON historii','json','summary']].map(([label,format,set])=><button key={label} className="button button-secondary" disabled={busy} onClick={()=>save(format as 'json'|'csv',set)}>{label}</button>)}{error&&<p role="alert">{error}</p>}</div>;
+  return <div className="export-buttons no-print">{[['Arkusz wyników','csv','summary'],['Arkusz wizyt','csv','visits'],['Arkusz lotek','csv','darts'],['Pełna historia','json','summary']].map(([label,format,set])=><button key={label} className="button button-secondary" disabled={busy} onClick={()=>save(format as 'json'|'csv',set)}>{label}</button>)}{error&&<p role="alert">{error}</p>}</div>;
 }
 
 function RecordLink({record,onMatch}:{record:MetricRecord | null;onMatch:(id:number)=>void}) {
@@ -30,17 +32,35 @@ function RecordLink({record,onMatch}:{record:MetricRecord | null;onMatch:(id:num
 
 function Counts({values}:{values:Record<string,number>}) { return <table><thead><tr><th>Kategoria</th><th>Liczba</th></tr></thead><tbody>{Object.entries(values).sort(([a],[b])=>parseInt(a)-parseInt(b)).map(([k,v])=><tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody></table>; }
 
-function MetricDefinitions(){const prefs=usePreferences();const [open,setOpen]=useState(prefs.definitions);return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>Definicje i brakujące dane</summary><p>AVG3 = 3 × punkty / faktyczne lotki. Bust daje 0 punktów. First-nine wymaga dziewięciu znanych lotek w legu. Brak danych nie oznacza 0. Checkout z prób lotką uwzględnia wyłącznie jawne deklaracje; checkout z wizyt używa pełnych wizyt z matematyczną możliwością zejścia. Możliwość nie dowodzi zamiaru. Brak mianownika oznacza „nie dotyczy” lub brak próby, a nie 0%. Sum wizyt nie rozbijamy na fikcyjne pola. Anulowane i wyłączone mecze są poza punktowaniem; decyzje administracyjne są osobno od bilansu normalnej gry.</p></details>;}
+function MetricDefinitions({report=false}:{report?:boolean}){const prefs=usePreferences();const [open,setOpen]=useState(prefs.definitions);return <details className={report?"pd-block":undefined} open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{report?<><BookOpen />Definicje wskaźników<ChevronDown /></>:"Definicje i brakujące dane"}</summary><p>AVG3 = 3 × punkty / faktyczne lotki. Bust daje 0 punktów. First-nine wymaga dziewięciu znanych lotek w legu. Brak danych nie oznacza 0. Checkout z prób lotką uwzględnia wyłącznie jawne deklaracje; checkout z wizyt używa pełnych wizyt z matematyczną możliwością zejścia. Możliwość nie dowodzi zamiaru. Brak mianownika oznacza „nie dotyczy” lub brak próby, a nie 0%. Sum wizyt nie rozbijamy na fikcyjne pola. Anulowane i wyłączone mecze są poza punktowaniem; decyzje administracyjne są osobno od bilansu normalnej gry.</p></details>;}
 
 export function SummaryComparison({players}:{players:PlayerAnalysis[]}){
-  const rows:[string,(m:AnalysisMetrics)=>string][]=[['AVG3',m=>number(m.average3)],['First-nine',m=>number(m.first9)],['Checkouty',m=>String(m.checkouts)],['Próby checkoutu %',m=>m.attempts?number(m.checkout_attempt_pct)+'%':m.known_attempt_visits?'Nie dotyczy · 0 prób':'Brak danych'],['Wizyty z możliwością %',m=>m.opportunities?number(m.checkout_visit_pct)+'%':'Nie dotyczy'],['180',m=>String(m.bands['180']??0)],['Najlepszy leg · lotki',m=>m.best_leg?String(m.best_leg.value):m.won_legs?'Brak danych':'Brak wygranego lega'],['Próbka · mecze / legi / wizyty / lotki',m=>`${m.games} / ${m.won_legs+m.lost_legs} / ${m.visits} / ${m.darts}`]];
-  return <div className="summary-comparison"><h3>Porównanie zawodników</h3><p>Źródło: wspólna historia · ten mecz. Otwarcie raportu nie zatwierdza wyniku.</p><table><thead><tr><th>Wskaźnik</th>{players.map(p=><th key={p.player.id}><a href={`#profile=${p.player.id}`}>{p.player.name}<br/><small>Otwórz profil</small></a></th>)}</tr></thead><tbody>{rows.map(([label,read])=><tr key={label}><th>{label}</th>{players.map(p=><td key={p.player.id}>{read(p.metrics)}</td>)}</tr>)}</tbody></table></div>;
+  const value = (n:number|null)=>n===null?'—':number(n);
+  const rows:[string,(m:AnalysisMetrics)=>string][]=[
+    ['Średnia na 3 lotki',m=>value(m.average3)],
+    ['Pierwsze 9 lotek',m=>value(m.first9)],
+    ['Checkouty',m=>String(m.checkouts)],
+    ['Skuteczność checkoutów',m=>m.checkout_attempt_pct===null?'—':number(m.checkout_attempt_pct)+'%'],
+    ['Wizyty z możliwością zejścia',m=>String(m.opportunities)],
+    ['Skuteczność wizyt',m=>m.opportunities?number(m.checkout_visit_pct)+'%':'Nie dotyczy'],
+    ['Rzuty 180',m=>String(m.bands['180']??0)],
+    ['Najlepszy leg',m=>m.best_leg?String(m.best_leg.value)+' lotek':'—'],
+  ];
+  return <div className="summary-comparison">
+    <h2>Porównanie zawodników</h2>
+    <table><thead><tr><th>Wskaźnik</th>{players.map(p=><th key={p.player.id}>
+      <a href={'#profile='+p.player.id}>{p.player.name} <ArrowUpRight /></a>
+    </th>)}</tr></thead>
+    <tbody>{rows.map(([label,read])=><tr key={label}>
+      <th scope="row">{label}</th>{players.map(p=><td key={p.player.id}>{read(p.metrics)}</td>)}
+    </tr>)}</tbody></table>
+  </div>;
 }
 
-function MetricDetails({data, onMatch, compact}: {data: PlayerAnalysis; onMatch: (id: number) => void; compact?: boolean}) {
+function MetricDetails({data, onMatch, compact, hideDefinitions}: {hideDefinitions?: boolean; data: PlayerAnalysis; onMatch: (id: number) => void; compact?: boolean}) {
   const m=data.metrics;
   return <article className="metrics-player"><h3>{data.player.name} · #{data.player.id}</h3>
-    <p>Źródło: wspólna historia serwera. Rzeczywiste pola: {m.field_visits}/{m.visits} wizyt ({m.visits?number(100*m.field_visits/m.visits)+'%':'nie dotyczy'}). Brak danych prób w {m.complete_visits-m.known_attempt_visits} pełnych wizytach.</p><MetricDefinitions/>
+    <p>Źródło: wspólna historia serwera. Rzeczywiste pola: {m.field_visits}/{m.visits} wizyt ({m.visits?number(100*m.field_visits/m.visits)+'%':'nie dotyczy'}). Brak danych prób w {m.complete_visits-m.known_attempt_visits} pełnych wizytach.</p>{!hideDefinitions&&<MetricDefinitions/>}
     <p>Próbka: {m.games} meczów ({m.confirmed} zatwierdzonych, {m.pending} oczekujących, {m.active} aktywnych), {m.scoring_games} w punktowaniu; {m.won_legs+m.lost_legs} ukończonych legów, {m.visits} wizyt i {m.darts} lotek.</p>
     <dl className="analysis-kpis"><div><dt>Średnia 3 lotek</dt><dd>{number(m.average3)}</dd></div><div><dt>Średnia 1 lotki</dt><dd>{number(m.average1)}</dd></div><div><dt>First-nine</dt><dd>{number(m.first9)}</dd><small>{m.first9_known}/{m.first9_eligible} prób gracz-leg</small></div><div><dt>Wygrane / przegrane / remisy</dt><dd>{m.wins} / {m.losses} / {m.draws}</dd></div></dl>
     <p>Administracyjne osobno: {Object.entries(m.administrative).map(([k,v])=>`${decisionNames[k as keyof typeof decisionNames] ?? k}: ${v}`).join(', ')||'0'}. Legi {m.won_legs}:{m.lost_legs}, sety {m.won_sets}:{m.lost_sets}.</p>
@@ -54,17 +74,71 @@ export function MatchReport({id,onBack,onOpen,onRematch,onHistory}:{id:number;on
   const [data,setData]=useState<AnalysisPackage | null>(null);const [error,setError]=useState('');
   useEffect(()=>{let live=true;setData(null);setError('');api.matchAnalysis(id).then(d=>{if(live)setData(d);}).catch(e=>{if(live)setError(messageFrom(e));});return()=>{live=false;};},[id]);
   const s=data?.matches?.[0];const playerName=(id:number|null)=>s?.players.find(p=>p.id===id)?.name??'Nieznany';
-  return <section className="panel analysis-report"><div className="no-print secondary-controls"><button className="button button-secondary" onClick={onBack}>Wróć z raportu</button>{onOpen&&<button className="button button-secondary" onClick={()=>onOpen(id)}>{s?.game.origin?.read_only?'Otwórz archiwum':'Otwórz ekran meczu'}</button>}<button className="button button-secondary" onClick={()=>window.print()}>Drukuj raport</button></div><h2>Raport meczu #{id}</h2>{error&&<p role="alert">{error}</p>}{!data&&!error&&<p>Odczytywanie historii…</p>}{s&&<>
-      <h3>{s.players.map(p=>p.name).join(' — ')}</h3><p>{dateLabel(s.game.created_at)} · {s.game.format_description}</p><p>{phaseNames[s.game.operation_state]} · {s.game.decision?decisionNames[s.game.decision.kind]:s.game.result==='draw'?'Remis':s.game.winner_id?`Wygrywa ${playerName(s.game.winner_id)}`:'Gra niezakończona'}. Faktyczne legi {s.players[0].legs}:{s.players[1].legs}, sety {s.players[0].sets}:{s.players[1].sets}.</p>
-      <SummaryComparison players={data!.players}/><div className="secondary-controls no-print">{onRematch&&<button className="button button-primary" onClick={onRematch}>Rewanż · wybierz strony i startera</button>}{onHistory&&<button className="button button-secondary" onClick={onHistory}>Powrót do historii</button>}</div>
+  const sets = s?.game.config.match.unit === 'sets';
+  const unit = sets ? 'sets' : 'legs';
+  const sortedPlayers = s?.players.map(player=>data?.players.find(p=>p.player.id===player.id));
+  const players = sortedPlayers?.filter((p):p is PlayerAnalysis=>!!p) ?? [];
+  const comparison = players.length===2 ? players : data?.players ?? [];
+  const config=s?.game.config;
+  const target=config?.match.target;
+  const rules=config && (config.match.unit==='fixed'
+    ? 'Stała liczba legów · '+target
+    : target===1 ? (sets?'Do 1 wygranego seta':'Do 1 wygranego lega')
+    : 'Do '+target+' wygranych '+(sets?'setów':'legów'));
+  const returnToGame = onOpen ? ()=>onOpen(id) : onBack;
+  const rematch = onRematch ?? (()=>{window.location.hash='game='+id+'&rematch=1';});
+  return <section className="pd-detail analysis-report">
+    <DetailHeader state={error?'offline':data?'online':'checking'} onBack={returnToGame} label={s?.game.origin?.read_only?'Wróć do archiwum':'Wróć do meczu'}/>
+    <div className="pd-detail-body">
+      <div className="pd-report-title">
+        <div><h1>Raport meczu <em>#{id}</em></h1>{s&&<p>{dateLabel(s.game.created_at).replace(', ', '　·　')}</p>}</div>
+        {s&&<div className="pd-report-actions no-print">
+          <button onClick={()=>window.print()}><Printer />Drukuj</button>
+          <details>
+            <summary>Eksport<ChevronDown /></summary>
+            <ExportButtons filters={{game_id:String(id)}}/>
+          </details>
+        </div>}
+      </div>
+      {error&&<p role="alert">{error}</p>}
+      {!data&&!error&&<p>Odczytywanie historii…</p>}
+      {s&&<>
+        <div className="pd-report-score">
+          <div className="pd-result-state"><Activity />{s.game.operation_state==='playing'?'W grze':phaseNames[s.game.operation_state]}</div>
+          <div className="pd-result-pair">
+            <span>{s.players[0].name}</span>
+            <b>{s.players[0][unit]} <em>:</em> {s.players[1][unit]}</b>
+            <span>{s.players[1].name}</span>
+          </div>
+          <div className="pd-result-unit">{sets?'Sety':'Legi'}</div>
+          {sets&&<p>Legi {s.players[0].legs} : {s.players[1].legs}</p>}
+          {s.game.decision?<p>{decisionNames[s.game.decision.kind]}</p>:s.game.result==='draw'?<p>Remis</p>:s.game.winner_id?<p>Wygrywa {playerName(s.game.winner_id)}</p>:null}
+          <div className="pd-rule-band">{s.game.starting_score}　·　{s.game.config.scoring.in}-in / {s.game.config.scoring.out}-out　·　{rules}</div>
+        </div>
+        <SummaryComparison players={comparison} />
+        <p className="pd-report-info"><Info />{!s.included_scoring?'Mecz poza punktowaniem. Szczegóły w danych meczu.':!s.visits.length?'Brak zapisanych wizyt. Kreska oznacza brak danych.':'Kreska oznacza brak danych. Zera to zapisane wartości.'}</p>
+        <details className="pd-block">
+          <summary><ChartNoAxesCombined />Statystyki graczy<ChevronDown /></summary>
+          {comparison.map(p=><MetricDetails key={p.player.id} data={p} onMatch={()=>window.scrollTo(0,0)} hideDefinitions />)}
+        </details>
+        <details className="pd-block">
+          <summary><FileText />Dane meczu i jakość zapisu<ChevronDown /></summary>
+          <p>{s.game.format_description}</p>
       <p>{originLabel(s.game)}</p><p>Rodzaj: {({training:'trening',friendly:'towarzyski',official:'oficjalny — deklaracja operatora'})[s.game.context_kind??'']??'nieznany'} · miejsce/stanowisko: {s.game.venue??'nieznane'}. Zestawy: {s.equipment.map(e=>`${playerName(e.player_id)}: ${e.name_snapshot} (#${e.equipment_id}, ${e.weight_snapshot??'nieznana masa'} g)`).join('; ')||'nieznane'}.</p>
       {!s.included_scoring&&<p>Faktyczne rzuty poza agregatami: {s.players.map(p=>`${p.name}: ${p.points} pkt / ${p.darts} lotek, AVG3 ${p.darts?number(p.average):'brak danych'}`).join('; ')}.</p>}
       {s.game.decision&&<p>Decyzja: {s.game.decision.reason}; przyznany wynik: {s.game.decision.award?`${s.game.decision.award.player1}:${s.game.decision.award.player2} ${s.game.decision.award.unit}`:'nie dotyczy'}. {s.included_scoring?'Faktyczne rzuty w analizie.':'Mecz wyłączony z punktowania; historia pozostaje widoczna.'}</p>}
       <p>Jakość: rzeczywiste pola {s.quality.field_visits}/{s.quality.visits} wizyt; próby {s.quality.attempt_visits}/{s.quality.visits}; częściowe {s.quality.partial_visits}; poprzednie wersje {s.quality.previous_versions}; wycofane wizyty {s.quality.withdrawn_visits} (nie doliczane).</p>
-      <ExportButtons filters={{game_id:String(id)}}/>{data!.players.map(p=><MetricDetails key={p.player.id} data={p} onMatch={()=>{}}/>)}
       <h3>Leg po legu</h3><div className="table-scroll"><table><thead><tr><th>Leg / set</th><th>Rozpoczyna</th><th>Wygrywa</th><th>Lotki zwycięzcy</th><th>Hold/break</th><th>Faza</th></tr></thead><tbody>{s.leg_results.map(l=><tr key={l.leg_no}><th>{l.leg_no} / {l.set_no}</th><td>{playerName(l.starter_id)}</td><td>{playerName(l.winner_id)}</td><td>{l.darts}</td><td>{l.kind}</td><td>{l.phase}</td></tr>)}</tbody></table></div>
       <h3>Chronologiczna historia obowiązujących wizyt</h3><div className="table-scroll"><table><thead><tr><th>ID / leg / set</th><th>Zawodnik</th><th>Przed → po</th><th>Wynik / lotki</th><th>Pola / cel / próba</th><th>Jakość</th></tr></thead><tbody>{s.visits.map(v=><tr key={v.id}><th>#{v.id} / {v.leg_no} / {s.visit_contexts[v.id].set_no}</th><td>{playerName(v.player_id)}</td><td>{s.visit_contexts[v.id].remaining} → {s.visit_contexts[v.id].remaining-v.applied_score}</td><td>{v.applied_score} / {v.darts_used}{v.is_bust?' BUST':''}{v.is_checkout?' CHECK':''}{v.is_complete?'':' w trakcie'}</td><td>{v.mode==='aggregate'?'Suma — brak pól':s.darts.filter(d=>d.visit_id===v.id).map(d=>`${d.field} (cel ${d.target??'nieznany'}, próba ${d.checkout_attempt===null?'nieznana':d.checkout_attempt?'tak':'nie'})`).join(', ')}</td><td>{v.recording_level??'dawny zapis'} · {v.source??'nieznane pochodzenie'} · próby: {v.checkout_attempts??'brak danych'}</td></tr>)}</tbody></table></div>
-    </>}</section>;
+        </details>
+        <MetricDefinitions report />
+      </>}
+      <div className="pd-report-bottom no-print">
+        <button onClick={onHistory??onBack} aria-label={onHistory?'Powrót do historii':'Wróć z raportu'}><History />Powrót do historii</button>
+        {s&&!s.game.origin?.read_only&&<button onClick={rematch}><RefreshCw />Rewanż</button>}
+      </div>
+    </div>
+  </section>;
 }
 
 function Filters({value,onChange,players}:{value:AnalysisFilters;onChange:(v:AnalysisFilters)=>void;players:Player[]}) {
@@ -103,14 +177,14 @@ function MetricSections({ data, onMatch, expanded = false }: {
   </div>;
 }
 
-function HistoryList({ history, onReport }: { history: HistoryPage; onReport: (id: number) => void }) {
+function HistoryList({ history, players, onReport }: { history: HistoryPage; players: Player[]; onReport: (id: number) => void }) {
   if (!history.items.length) return <p className="pd-empty">Brak meczów spełniających wybrane kryteria.</p>;
   return <table className="pd-table pd-history">
     <thead><tr><th>Data</th><th>Format</th><th>Zawodnicy</th><th>Legi</th><th className="sr-only">Raport</th></tr></thead>
     <tbody>{history.items.map(g => <tr key={g.id}>
       <td><time dateTime={g.created_at} title={dateLabel(g.created_at)}>{dateLabel(g.created_at, dayFormat)}</time></td>
       <td title={g.format_description}>{g.starting_score}{g.config.match.unit === 'sets' && ' · sety'}</td>
-      <td><strong>{g.player1.name} – {g.player2.name}</strong>
+      <td><strong><Avatar player={players.find(p=>p.id===g.player1.id)} />{g.player1.name} – <Avatar player={players.find(p=>p.id===g.player2.id)} />{g.player2.name}</strong>
         {g.decision && <small>{decisionNames[g.decision.kind]}</small>}
         {g.status === 'active' && <small>{phaseNames[g.operation_state]}</small>}
         {g.origin?.kind === 'android' && <small>{originLabel(g)}</small>}
@@ -155,16 +229,33 @@ function QuickFilters({ value, players, apply }: {
   </>;
 }
 
-function Comparison({ players, select }: { players: PlayerAnalysis[]; select: (id: number) => void }) {
-  return <div className="table-scroll">
+function Comparison({ players, select, profiles }: { players: PlayerAnalysis[]; select: (id: number) => void; profiles: Player[] }) {
+  const [first,setFirst] = useState(0);
+  const [second,setSecond] = useState(0);
+  const left = players.find(p=>p.player.id===first) ?? players[0];
+  const right = players.find(p=>p.player.id===second && p!==left) ?? players.find(p=>p!==left);
+  const choose = (label:string, id:number, other:number, change:(n:number)=>void) =>
+    <label>{label}<select value={id} onChange={e=>change(Number(e.target.value))}>
+      {players.map(({player:p})=><option key={p.id} value={p.id} disabled={p.id===other}>{p.name}</option>)}
+    </select></label>;
+  return <>
+    {left && right ? <section className="pd-duel">
+      <div className="pd-pair">
+        {choose('Pierwszy gracz',left.player.id,right.player.id,setFirst)}
+        {choose('Drugi gracz',right.player.id,left.player.id,setSecond)}
+      </div>
+      <SummaryComparison players={[left,right]} />
+      <p>Wyniki obu graczy obejmują wszystkie mecze zgodne z filtrami.</p>
+    </section> : <p>Do porównania potrzeba wyników dwóch graczy. Sprawdź filtry.</p>}
+    <div className="table-scroll">
     <table className="pd-table"><thead><tr><th>Gracz</th><th>Średnia 3</th><th>Wygrane</th><th>Mecze</th><th>Najwyższe zejście</th><th>180</th></tr></thead>
       <tbody>{players.map(({ player, metrics: m }) => <tr key={player.id}>
-        <td><button className="pd-link" onClick={() => select(player.id)}>{player.name}<ArrowUpRight /></button></td>
+        <td><button className="pd-link" onClick={() => select(player.id)}><Avatar player={profiles.find(p=>p.id===player.id)} />{player.name}<ArrowUpRight /></button></td>
         <td>{averageLabel(m.average3)}</td><td>{m.wins}</td><td>{m.games}</td>
         <td>{m.highest_checkout?.value ?? '—'}</td><td>{m.complete_visits ? m.bands['180'] : '—'}</td>
       </tr>)}</tbody>
     </table>
-  </div>;
+  </div></>;
 }
 
 export default function AnalysisLibrary({ selectedPlayer, defaultPlayer, onOpenGame, allHistory = false }: {
@@ -262,7 +353,7 @@ export default function AnalysisLibrary({ selectedPlayer, defaultPlayer, onOpenG
     {history.next_cursor && <button className="pd-link" onClick={() => setStack(s => [...s, history.next_cursor!])}>Następna strona</button>}
     <button className="pd-link" onClick={() => apply({ ...filters })}>Odśwież od początku</button>
   </div>;
-  const matches = history && <><HistoryList history={history} onReport={setReport} />{paging}</>;
+  const matches = history && <><HistoryList players={players} history={history} onReport={setReport} />{paging}</>;
   const player = data?.players[0];
   return <section className={'pd-library' + (allHistory ? ' pd-archive' : '')}>
     {!allHistory && <PageTitle title="Statystyki">
@@ -293,7 +384,7 @@ export default function AnalysisLibrary({ selectedPlayer, defaultPlayer, onOpenG
     {busy && <p role="status">Odczytywanie danych…</p>}
     {allHistory && matches}
     {!allHistory && data && (comparison
-      ? data.players.length ? <Comparison players={data.players} select={id => apply({ ...filters, player_id: String(id) })} />
+      ? data.players.length ? <Comparison profiles={players} players={data.players} select={id => apply({ ...filters, player_id: String(id) })} />
         : <p className="pd-empty">Brak meczów dla tych filtrów.</p>
       : <>
         <ScoreCharts metrics={player?.metrics} latest={latest} aliases={data.aliases}
