@@ -1,5 +1,6 @@
 import { Brand, RouteHint } from './Brand';
-import { Monitor, History, Pause, BarChart3 } from 'lucide-react';
+import { Training } from './Training';
+import { Flag, Monitor, History, Pause, BarChart3 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -128,11 +129,11 @@ function visitLabel(visit: Visit): string {
   return String(visit.applied_score);
 }
 
-function PlayerBoard({ player, active, visits }: { player: MatchPlayerState; active: boolean; visits: Visit[] }) {
+function PlayerBoard({ player, active, visits, snapshot }: { snapshot: GameSnapshot; player: MatchPlayerState; active: boolean; visits: Visit[] }) {
   return <article className={'scoreboard-player '+(active?'is-active':'')} aria-label={player.name+(active?', aktywny zawodnik':'')}>
-    <h2 title={player.name}><span>{player.name}</span>{active && <small aria-hidden>▶</small>}</h2>
+    <h2 title={player.name}><span>{player.name}</span>{snapshot.game.leg_starter_id===player.id && <Flag size={19} role="img" aria-label="Rozpoczął tego lega"/>}</h2>
     <div className="remaining-score" data-digits={String(player.remaining).length} aria-label={player.name+', pozostało '+player.remaining}>{player.remaining}</div>
-    <p className="player-average">Średnia 3 <strong>{player.darts?player.average.toFixed(2).replace('.',','):'—'}</strong></p>
+    <p className="player-average">Średnia 3 <strong>{player.darts?player.average.toFixed(2).replace('.',','):'—'}</strong>{snapshot.game.starting_score===501 && <Training snapshot={snapshot} pid={player.id}/>}</p>
     <div className="recent-visits" aria-label={'Ostatnie wizyty: '+player.name}><small>Ostatnie wizyty</small>{visits.map(visit=><span key={visit.id} className={visit.is_bust?'bust':visit.is_checkout?'checkout':''}>{visitLabel(visit)}</span>)}</div>
     {!player.opened&&<p className="sync-warning">Wymagane otwarcie</p>}
   </article>;
@@ -186,6 +187,8 @@ export default function DartGame({ initialTv=false, initialSnapshot, onExit, onR
   const recordingDetail=recording==='extended'?{recording_level:'extended' as const,...(attempts!==''?{checkout_attempts:Number(attempts)}:{})}:{recording_level:'quick' as const};
   const winner = snapshot.players.find((player) => player.id === snapshot.game.winner_id) ?? null;
   const currentLegVisits = snapshot.visits.filter((visit) => visit.leg_no === snapshot.game.current_leg);
+  const completed=currentLegVisits.filter(v=>v.is_complete).length;
+  const round=1+Math.floor(Math.max(0,completed-(snapshot.game.status==='finished'?1:0))/2);
   const visitsFor = (playerId: number) => currentLegVisits.filter((visit) => visit.player_id === playerId).slice(-3);
 
   const installSnapshot = (next: GameSnapshot, remote = false) => {
@@ -591,15 +594,15 @@ export default function DartGame({ initialTv=false, initialSnapshot, onExit, onR
         <div className="match-play-layout">
           <div className="match-score-side">
             <div className="pd-leg-row">
-              <h1 className="pd-leg">Leg {snapshot.game.current_leg}</h1>
+              <h1 className="pd-leg">Leg {snapshot.game.current_leg} · Kolejka {round} ({round*3-2}–{round*3})</h1>
               {!tv && lastVisit && <button className="pd-last-visit" onClick={()=>setPanel('history')} title="Podgląd i korekta ostatniej kolejki">
                 <History aria-hidden />{snapshot.players.find(p=>p.id===lastVisit.player_id)?.name} · {visitLabel(lastVisit)}
               </button>}
             </div>
             {snapshot.game.phase==='decider' && <strong className="pd-decider">Decydujący leg</strong>}
             <section className="scoreboard" aria-label="Wyniki obu zawodników">
-              <PlayerBoard player={snapshot.players[0]} active={snapshot.game.current_player_id===snapshot.players[0].id} visits={visitsFor(snapshot.players[0].id)}/>
-              <PlayerBoard player={snapshot.players[1]} active={snapshot.game.current_player_id===snapshot.players[1].id} visits={visitsFor(snapshot.players[1].id)}/>
+              <PlayerBoard snapshot={snapshot} player={snapshot.players[0]} active={snapshot.game.current_player_id===snapshot.players[0].id} visits={visitsFor(snapshot.players[0].id)}/>
+              <PlayerBoard snapshot={snapshot} player={snapshot.players[1]} active={snapshot.game.current_player_id===snapshot.players[1].id} visits={visitsFor(snapshot.players[1].id)}/>
               <div className="pd-legs">Legi<b>{snapshot.players[0].set_legs} : {snapshot.players[1].set_legs}</b></div>
             </section>
             {snapshot.game.config.match.unit==='sets'&&<p className="leg-summary">Sety {snapshot.players[0].sets} : {snapshot.players[1].sets} · set {snapshot.game.current_set}</p>}
@@ -607,6 +610,10 @@ export default function DartGame({ initialTv=false, initialSnapshot, onExit, onR
               {snapshot.partial_visit&&<strong>Lotka {snapshot.game.context.dart_no}/3</strong>}
               {hintsEnabled && currentPlayer.remaining<=170 && <RouteHint key={snapshot.game.revision} snapshot={snapshot}/>}
             </div>}
+            {!tv && playing && snapshot.permissions.includes('score') && snapshot.visits.length===0 && snapshot.withdrawn_visits.length===0 &&
+              <details><summary>Kto zaczyna mecz?</summary>{snapshot.players.map(p=><button type="button" className="button button-secondary" disabled={writesDisabled} key={p.id} onClick={()=>runCommand(()=>api.matchOperation('match-starter',snapshot.game.id,snapshot.game.revision,{player_id:p.id}))}>{p.name}</button>)}</details>}
+            {!tv && playing && snapshot.permissions.includes('score') && snapshot.game.config.scoring.out==='double' && currentLegVisits.length===30 && currentLegVisits.every(v=>v.is_complete && v.darts_used===3) &&
+              <details className="pd-bull"><summary>Dogrywka na bulla</summary><p>Kto rzucił bliżej środka? Przy remisie powtórzcie rzut.</p>{snapshot.players.map(p=><button type="button" className="button button-primary" disabled={writesDisabled} key={p.id} onClick={()=>runCommand(()=>api.matchOperation('leg-bull',snapshot.game.id,snapshot.game.revision,{winner_id:p.id}))}>{p.name}</button>)}</details>}
             <p className="referee-message" aria-live="polite">{refereeMessage}</p>
             {snapshot.game.phase!=='regular'&&snapshot.game.phase!=='finished'&&snapshot.game.phase!=='decider'&&<p className="sync-warning">{({decider:'Decydujący leg',advantage:'Gra na przewagę',sudden_death:'Sudden death',awaiting_starter:'Oczekiwanie na wynik bull-off'} as Record<string,string>)[snapshot.game.phase]}</p>}
             <details className="format-caption"><summary>Format meczu</summary>{snapshot.game.format_description}</details>
@@ -636,7 +643,7 @@ export default function DartGame({ initialTv=false, initialSnapshot, onExit, onR
               <button className="button button-secondary" onClick={toggleListening} disabled={!voiceAvailable||(!isListening&&scoringDisabled)}>{isListening?<Mic/>:<MicOff/>}{isListening?'Zatrzymaj nasłuch':'Komendy głosowe'}</button><p className="muted">Komendy: „wynik 60”, „cofnij”. Dostępność mikrofonu zależy od przeglądarki.</p>
               <CheckoutPanel snapshot={snapshot} enabled={hintsEnabled} setEnabled={setHintsEnabled}/>
             </>}
-            {panel==='history'&&<><HistoryCorrection snapshot={snapshot} disabled={writesDisabled} run={runCommand}/><DartControls snapshot={snapshot} disabled={writesDisabled} run={runCommand} view="history"/><details><summary>Legi — hold / break</summary><ul>{snapshot.leg_results.map(l=><li key={l.leg_no}>Leg {l.leg_no}, set {l.set_no}: {snapshot.players.find(p=>p.id===l.winner_id)?.name} · {l.kind}</li>)}</ul></details></>}
+            {panel==='history'&&<><HistoryCorrection snapshot={snapshot} disabled={writesDisabled} run={runCommand}/><DartControls snapshot={snapshot} disabled={writesDisabled} run={runCommand} view="history"/><details><summary>Legi — hold / break</summary><ul>{snapshot.leg_results.map(l=><li key={l.leg_no}>Leg {l.leg_no}, set {l.set_no}: {snapshot.players.find(p=>p.id===l.winner_id)?.name} · {l.kind}{l.finish==='bull'?' · dogrywka na bulla':''}</li>)}</ul></details></>}
             {panel==='connections'&&<><DartControls snapshot={snapshot} disabled={writesDisabled} run={runCommand} view="connections" detailed={recording==='detailed'}/><Devices gameId={snapshot.game.id}/><MatchMetadata snapshot={snapshot} disabled={writesDisabled} run={runCommand}/><button className="button button-secondary" onClick={()=>setReport(true)}>Raport i eksport</button><p>WWW nie uruchamia kamery. Udostępnianie lokalnej gry wykonujesz jawnie w APK; obraz pozostaje na telefonie.</p></>}
             {panel==='management'&&<MatchManagement showRematch={showRematch} snapshot={snapshot} disabled={writesDisabled} run={runCommand} onRematch={onRematch}/>}
           </section> : <section className="match-controls">

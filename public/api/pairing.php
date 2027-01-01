@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-const DART_RELEASE='1.5.1';
+const DART_RELEASE='1.6.0';
 function migratePairing(PDO $pdo):void {
  if((int)$pdo->query("SELECT value FROM schema_meta WHERE key='schema_version'")->fetchColumn()>=9)return;
  transaction($pdo,static function()use($pdo):void {

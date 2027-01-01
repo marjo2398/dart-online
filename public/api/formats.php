@@ -239,8 +239,11 @@ function replayFormat(array $game, array $visits): array
         $scores[$id]-=$v['applied_score']; $points[$id]+=$v['applied_score']; $darts[$id]+=$v['darts_used'];
         $high[$id]=max($high[$id],$v['applied_score']); $legDarts[$id]+=$v['darts_used'];
         $opened[$id]=$v['opened_after'];
-        if ($v['is_checkout']) {
-            $legResults[]=['leg_no'=>$leg,'set_no'=>$set,'winner_id'=>$id,'starter_id'=>$starter,'kind'=>$starter===null?'unknown':($starter===$id?'hold':'break'),'darts'=>$legDarts[$id],'phase'=>$phase,'checkout_visit_id'=>$v['id']];
+        // Negative leg numbers are bull decisions, distinct from positive starter selections.
+        $bull=!$v['is_checkout'] && $v['is_complete'] && $legDarts[$p1]===45 && $legDarts[$p2]===45 && isset($results[-$leg]);
+        if ($bull) { $id=(int)$results[-$leg]; }
+        if ($bull || $v['is_checkout']) {
+            $legResults[]=['leg_no'=>$leg,'set_no'=>$set,'winner_id'=>$id,'starter_id'=>$starter,'kind'=>$starter===null?'unknown':($starter===$id?'hold':'break'),'darts'=>$legDarts[$id],'phase'=>$phase,'finish'=>$bull?'bull':'checkout','checkout_visit_id'=>$bull?null:$v['id']];
             $legs[$id]++; $setLegs[$id]++;
             if ($c['match']['unit']==='fixed') {
                 $finished=array_sum($legs)>=$c['match']['target'];
@@ -286,6 +289,33 @@ function persistCompletion(PDO $pdo, int $id): void
     if ($s['game']['status']==='finished') {
         $pdo->prepare("UPDATE games SET winner_id=?,finished_at=COALESCE(finished_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')),is_paused=0 WHERE id=?")->execute([$s['game']['winner_id'],$id]);
     }
+}
+
+function trainingDecision(PDO $pdo,string $action,array $body): array
+{
+    $id=requiredInt($body,'game_id',1,PHP_INT_MAX);
+    $s=fetchGameSnapshot($pdo,$id);
+    $g=$s['game'];
+    $player=requiredInt($body,$action==='leg-bull'?'winner_id':'player_id',1,PHP_INT_MAX);
+    if (!in_array($player,[$g['player1_id'],$g['player2_id']],true)) problem(422,'player-not-in-game','Wskaż zawodnika meczu.');
+    if ($g['status']!=='active') problem(409,'invalid-phase','Mecz zakończony.');
+    $choices=json_decode(fetchGameRow($pdo,$id)['starter_results'],true,32,JSON_THROW_ON_ERROR);
+    $c=$g['config'];
+    if ($action==='match-starter') {
+        if (sqlOne($pdo,'SELECT id FROM visits WHERE game_id=? LIMIT 1',[$id])) problem(409,'starter-locked','Pierwszy rzut zablokował wybór.');
+        unset($choices[1]);
+        $c['starters']['player']=$player===$g['player1_id']?1:2;
+        $c['starters']['method']=$c['starters']['decider']==='bull_off' && $g['is_decider']?'bull_off':'fixed';
+    } else {
+        $full=array_filter($s['visits'],static fn($v)=>$v['leg_no']===$g['current_leg'] && $v['is_complete'] && $v['darts_used']===3);
+        if ($c['scoring']['out']!=='double' || count($full)!==30 || array_column($s['players'],'current_leg_darts')!==[45,45])
+            problem(409,'bull-unavailable','Dogrywka wymaga 45 lotek obu graczy.');
+        $choices[-$g['current_leg']]=$player;
+    }
+    $pdo->prepare('UPDATE games SET config_json=?,legacy_compatible=?,starter_results=? WHERE id=?')
+        ->execute([canonicalJson($c),(int)compatibleFormat($c),canonicalJson((object)$choices),$id]);
+    persistCompletion($pdo,$id);
+    return [];
 }
 
 function selectStarter(PDO $pdo, array $body): array

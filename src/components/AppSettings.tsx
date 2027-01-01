@@ -4,6 +4,7 @@ import { APP_VERSION, savePreferences, usePreferences } from '../preferences';
 import WriteStatus from './WriteStatus';
 
 import { Activity, ChartNoAxesCombined, CheckCircle2, ChevronDown, Database, Download, Link2, Play, Radio, RefreshCw, Volume2, Wifi } from 'lucide-react';
+import { Training } from './Training';
 import { DetailHeader } from './Brand';
 
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (value: boolean) => void }) {
@@ -46,7 +47,7 @@ export default function AppSettings({onBack,backLabel='Wróć do meczu'}:{onBack
   return <section className="pd-detail">
     <DetailHeader state={busy?'checking':cap?'online':'offline'} onBack={onBack} label={backLabel} />
     <div className="pd-detail-body pd-prefs">
-      <h1>Ustawienia aplikacji</h1>
+      <h1>Ustawienia aplikacji</h1><Training/>
       <p className="pd-detail-note">Zmiany zapisują się tylko w tej przeglądarce.</p>
       {error && <p role="alert">{error}</p>}
       <section className="pd-block">

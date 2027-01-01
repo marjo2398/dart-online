@@ -97,10 +97,11 @@ export interface GameState {
 }
 
 export interface GameSnapshot {
+  frequent_scores?: Record<number,number[]>;
   profile_preferences?: Record<number, { preferred_double: string | null; hints_enabled: boolean | null }>;
   equipment?: EquipmentAssignment[];
   permissions: MatchPermission[];
-  leg_results: { leg_no: number; set_no: number; winner_id: number; starter_id: number | null; kind: 'hold' | 'break' | 'unknown' }[];
+  leg_results: { finish?: 'bull'|'checkout'; leg_no: number; set_no: number; winner_id: number; starter_id: number | null; kind: 'hold' | 'break' | 'unknown' }[];
   withdrawn_visits: Visit[];
   withdrawn_darts: Dart[];
   record_versions: { id: number; record_type: string; record_id: string; original: string; reason: string; revision: number; created_at: string }[];
@@ -254,7 +255,7 @@ export interface AnalysisMetrics {
 export interface PlayerAnalysis { player: Player; metrics: AnalysisMetrics; last_legs?: Record<number,AnalysisMetrics> }
 export interface MatchAnalysis extends Pick<GameSnapshot,'game'|'players'|'visits'|'darts'> {
   equipment:EquipmentAssignment[];
-  leg_results: { leg_no:number; set_no:number; winner_id:number; starter_id:number | null; kind:string; darts:number; phase:string }[];
+  leg_results: { finish?: 'bull'|'checkout'; leg_no:number; set_no:number; winner_id:number; starter_id:number | null; kind:string; darts:number; phase:string }[];
   visit_contexts: Record<number,{remaining:number;opened:boolean;set_no:number;starter_id:number | null;phase:string}>;
   included_scoring: boolean; quality: { visits:number;field_visits:number;attempt_visits:number;partial_visits:number;previous_versions:number;withdrawn_visits:number };
 }

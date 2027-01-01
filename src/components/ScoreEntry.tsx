@@ -5,14 +5,14 @@ import type { CheckoutHints, GameSnapshot } from '../types';
 // Include only completed regular visits and leave all checkout and bust decisions to manual entry.
 function suggestedScores(snapshot: GameSnapshot, remaining: number) {
   const count = new Map<number, number>();
-  let visits = 0;
-  for (let i = snapshot.visits.length - 1; i >= 0 && visits < 30; i--) {
+
+  for (let i = snapshot.visits.length - 1; i >= 0; i--) {
     const v = snapshot.visits[i];
     if (v.player_id !== snapshot.game.current_player_id || !v.is_complete || v.is_checkout || v.is_bust) continue;
-    visits++;
+    if (v.darts_used !== 3) continue;
     count.set(v.applied_score, (count.get(v.applied_score) ?? 0) + 1);
   }
-  const recent = [...count.keys()].sort((a,b) => count.get(b)! - count.get(a)!);
+  const recent = snapshot.frequent_scores?.[snapshot.game.current_player_id ?? -1] ?? [...count.keys()].sort((a,b) => count.get(b)! - count.get(a)! || a-b);
   const options = new Set([...recent, 26, 41, 45, 60, 81, 85, 100, 140, 180, 20, 10, 5, 1]);
   const minimumLeft = snapshot.game.config.scoring.out === 'straight' ? 1 : 2;
   return [...options].filter(n => n > 0 && n <= remaining - minimumLeft).slice(0, 6);

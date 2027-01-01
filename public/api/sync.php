@@ -155,6 +155,15 @@ function enrichSnapshot(PDO $pdo, array $game, array $snapshot): array
         $snapshot['game']['context_kind']=$game['context_kind'] ?? null; $snapshot['game']['venue']=$game['venue'] ?? null;
         $snapshot['equipment']=sqlRows($pdo,'SELECT * FROM game_equipment WHERE game_id=?',[$id]);
         $snapshot['profile_preferences']=[];
+        $snapshot['frequent_scores']=[];
+        foreach ([$game['player1_id'],$game['player2_id']] as $pid) {
+            $profiles=profileIds($pdo,canonicalPlayer($pdo,(int)$pid));
+            $slots=implode(',',array_fill(0,count($profiles),'?'));
+            $ranked=sqlRows($pdo,"SELECT applied_score AS n FROM visits WHERE player_id IN ($slots)
+                AND active=1 AND is_complete=1 AND darts_used=3 AND is_checkout=0 AND is_bust=0 AND applied_score>0
+                GROUP BY applied_score ORDER BY COUNT(*) DESC,applied_score ASC",$profiles);
+            $snapshot['frequent_scores'][(int)$pid]=array_map('intval',array_column($ranked,'n'));
+        }
         foreach ([$game['player1_id'],$game['player2_id']] as $playerId) { $p=profileRow($pdo,canonicalPlayer($pdo,(int)$playerId)); $snapshot['profile_preferences'][(int)$playerId]=['preferred_double'=>$p['preferred_double'],'hints_enabled'=>isset($p['hints_enabled'])?(bool)$p['hints_enabled']:null]; }
     }
     return $snapshot;
@@ -218,7 +227,7 @@ function bumpGame(PDO $pdo, int $gameId): void
 function runCommand(PDO $pdo, string $action, array $body): array
 {
     $newActions=['local-game-import','profile-create','profile-save','profile-archive','profile-merge','equipment-save','game-metadata','remaining-create','history-apply','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen','game-rematch'];
-    $known = array_merge($newActions,['template-save','template-delete','starter-select','player-create','player-delete','game-create','game-delete','game-finish','visit-create','visit-undo','visit-correct','dart-create','dart-correct','device-code-create','device-revoke','camera-select','observation-create','observation-review']);
+    $known = array_merge($newActions,['template-save','template-delete','match-starter','leg-bull','starter-select','player-create','player-delete','game-create','game-delete','game-finish','visit-create','visit-undo','visit-correct','dart-create','dart-correct','device-code-create','device-revoke','camera-select','observation-create','observation-review']);
     if (!in_array($action,$known,true)) { problem(404,'unknown-action','Nieznana operacja API.'); }
     $commandId = requiredUuid($body,'command_id');
     $revision = requiredInt($body,'expected_revision',0,PHP_INT_MAX);
@@ -237,7 +246,7 @@ function runCommand(PDO $pdo, string $action, array $body): array
             return $result;
         }
         if (in_array($action,['remaining-create','history-apply','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen','game-rematch'],true) && !supportsOperations()) { problem(409,'client-update-required','Ta operacja wymaga WWW z obsługą operacji v2.'); }
-        $gameActions = ['remaining-create','history-apply','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen','game-rematch','starter-select','game-delete','game-finish','visit-create','visit-undo','visit-correct','dart-create','dart-correct','camera-select','observation-create','observation-review'];
+        $gameActions = ['remaining-create','history-apply','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen','game-rematch','match-starter','leg-bull','starter-select','game-delete','game-finish','visit-create','visit-undo','visit-correct','dart-create','dart-correct','camera-select','observation-create','observation-review'];
         $gameId = in_array($action,array_merge($gameActions,['game-metadata']),true) ? requiredInt($body,'game_id',1,PHP_INT_MAX) : null;
         $before = $gameId !== null ? fetchGameSnapshot($pdo,$gameId) : null;
         if (($before['game']['revision'] ?? 0) !== $revision) { problem(409,'revision-conflict','Mecz zmienił się na innym ekranie. Odśwież wynik i podejmij decyzję ponownie.',['revision'=>$before['game']['revision'] ?? 0]); }
@@ -250,7 +259,7 @@ function runCommand(PDO $pdo, string $action, array $body): array
         }
         $result = dispatchCommand($pdo,$actor,$action,$body);
         annotateScoring($pdo,$action,$body,$result);
-        $changesScore = in_array($action,['remaining-create','history-apply','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen','starter-select','game-finish','visit-create','visit-undo','visit-correct','dart-create','dart-correct','camera-select'],true)
+        $changesScore = in_array($action,['remaining-create','history-apply','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen','match-starter','leg-bull','starter-select','game-finish','visit-create','visit-undo','visit-correct','dart-create','dart-correct','camera-select'],true)
             || ($action === 'observation-review' && ($body['decision'] ?? '') === 'accept');
         if ($gameId !== null && ($changesScore || $action==='game-metadata')) {
             bumpGame($pdo,$gameId);
@@ -290,6 +299,7 @@ function dispatchCommand(PDO $pdo, array $actor, string $action, array $body): a
         case 'game-pause': case 'game-resume': case 'game-adjudicate': case 'result-confirm': case 'result-reopen': return changeMatchState($pdo,$actor,$action,$body);
         case 'template-save': return saveTemplate($pdo,$body);
         case 'template-delete': return deleteTemplate($pdo,$body);
+        case 'match-starter': case 'leg-bull': return trainingDecision($pdo,$action,$body);
         case 'starter-select': return selectStarter($pdo,$body);
         case 'player-create': return createPlayer($pdo,$body);
         case 'player-delete': return deletePlayer($pdo,requiredInt($body,'player_id',1,PHP_INT_MAX));
@@ -365,6 +375,12 @@ function undoScoring(PDO $pdo, int $gameId): array
     if (!$visit) { problem(409,'nothing-to-undo','Brak operacji do cofnięcia.'); }
     $g=fetchGameRow($pdo,$gameId);
     $results=json_decode($g['starter_results'],true,32,JSON_THROW_ON_ERROR);
+    $key=-(int)$visit['leg_no'];
+    if (isset($results[$key])) {
+        unset($results[$key]);
+        $pdo->prepare('UPDATE games SET starter_results=?,winner_id=NULL,finished_at=NULL WHERE id=?')->execute([canonicalJson((object)$results),$gameId]);
+        return [];
+    }
     foreach ($results as $leg=>$value) { if ((int)$leg>(int)$visit['leg_no']) { unset($results[$leg]); } }
     $pdo->prepare('UPDATE games SET starter_results=? WHERE id=?')->execute([json_encode((object)$results,JSON_THROW_ON_ERROR),$gameId]);
     if ($visit['mode'] === 'darts') {

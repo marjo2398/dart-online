@@ -101,7 +101,7 @@ function importLocalGame(PDO $pdo,array $actor,array $b,bool $automatic=false):a
  $visitIds=[];$dartIds=[];$nextVisit=1;
  }
  $seen=[];$finishedAt=null;
- $allowed=['dart-create','visit-create','remaining-create','visit-undo','history-correct','starter-select','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen'];
+ $allowed=['dart-create','visit-create','remaining-create','visit-undo','history-correct','match-starter','leg-bull','starter-select','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen'];
  if(array_values($commands)!==$commands || count($commands)+($offset??0)>3000)problem(422,'invalid-command','Błędna lista operacji.');
  foreach($commands as $index=>$command){
   $index+=($offset??0);
