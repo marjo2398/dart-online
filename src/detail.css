@@ -193,3 +193,11 @@
   .pd-match .pd-tools button { gap:.3em; font-size:13px }
   .pd-match .pd-tools svg { width:1.15em }
 }
+
+.training-link,.pd-bull summary{cursor:pointer;color:inherit;font-weight:700;padding:.4rem .65rem}
+.training-sheet{margin:auto auto 0;width:min(100%,36rem);max-height:80dvh;overflow:auto;background:#102633;color:#f0f9ff;padding:1rem;border:1px solid #456274;border-radius:20px 20px 0 0}
+.training-sheet::backdrop{background:#010a15aa}
+.training-sheet form{position:sticky;top:0;float:right}
+.training-sheet table{width:100%;margin-top:1rem}
+.training-sheet td,.training-sheet th{padding:.45rem .2rem;text-align:left}
+.training-sheet tr[aria-current]{background:#76e1b5;color:#092629;font-weight:750}

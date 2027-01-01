@@ -82,7 +82,7 @@ function operationPermission(string $action): ?string
     if ($action==='result-confirm') { return 'confirm'; }
     if ($action==='result-reopen') { return 'reopen'; }
     if (in_array($action,['dart-correct','visit-correct','visit-undo'],true)) { return 'correct_last'; }
-    if (in_array($action,['visit-create','remaining-create','dart-create','starter-select','observation-review','camera-select','game-rematch','game-finish'],true)) { return 'score'; }
+    if (in_array($action,['visit-create','remaining-create','dart-create','match-starter','leg-bull','starter-select','observation-review','camera-select','game-rematch','game-finish'],true)) { return 'score'; }
     return null;
 }
 
@@ -111,7 +111,7 @@ function assertMatchOperation(array $g, string $action, array $body = []): void
     if (importOrigin($g)['read_only'] && $action!=='game-rematch') {
         problem(409,'archive-read-only','Archiwum z APK nie zostało udostępnione do prowadzenia. Zachowano historię.');
     }
-    $writes=['visit-create','remaining-create','dart-create','observation-create','starter-select'];
+    $writes=['visit-create','remaining-create','dart-create','observation-create','match-starter','leg-bull','starter-select'];
     $accept=$action==='observation-review' && ($body['decision'] ?? '')==='accept';
     $edits=['visit-undo','visit-correct','dart-correct','history-preview','history-apply'];
     if (($g['confirmed_at'] ?? null)!==null && ($accept || in_array($action,array_merge($writes,$edits,['game-delete','game-adjudicate','game-finish']),true))) {
@@ -347,6 +347,17 @@ function correctionPlan(PDO $pdo, array $body): array
         $base['starter_results']=canonicalJson((object)$results);
     }
     $proposed=replayGame($base,$projected);
+    $choices=json_decode($base['starter_results'],true,32,JSON_THROW_ON_ERROR);
+    foreach ($proposed['leg_results'] as $result) {
+        if ($result['finish']==='bull') unset($choices[-$result['leg_no']]);
+    }
+    foreach ($choices as $key=>$value) {
+        if ((int)$key>=0) continue;
+        if (empty($body['withdraw_dependent'])) problem(409,'dependent-history-conflict','Korekta usuwa dogrywkę.');
+        $all=json_decode($base['starter_results'],true,32,JSON_THROW_ON_ERROR);
+        unset($all[$key]);
+        $base['starter_results']=canonicalJson((object)$all);
+    }
     $keptVisits=array_column($projected,'id'); $keptIds=array_column($keptDarts,'id');
     $removedVisits=array_values(array_filter($visits,static fn(array $v): bool => !in_array($v['id'],$keptVisits,true)));
     $removedDarts=array_values(array_filter($darts,static fn(array $d): bool => !in_array($d['id'],$keptIds,true)));

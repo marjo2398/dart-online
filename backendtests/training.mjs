@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { publicFixture, meta } from './public-fixture.mjs';
+
+const f=await publicFixture(), client={};
+const ok=r=>{ assert.equal(r.status,200,JSON.stringify(r.error||r.text)); return r.data; };
+const command=(action,body,revision=0)=>f.request(action,{...body,...meta(revision)},client);
+try {
+  client.csrf=ok(await f.request('public-session',undefined,client)).csrf_token;
+  const a=ok(await command('player-create',{name:'Anna'})).id;
+  const b=ok(await command('player-create',{name:'Olek'})).id;
+  let s=ok(await command('game-create',{player1_id:a,player2_id:b,starting_score:501,legs_to_win:1}));
+  const act=(action,body={})=>command(action,{...body,game_id:s.game.id},s.game.revision);
+  const visit=async score=>{s=ok(await act('visit-create',{player_id:s.game.current_player_id,score,darts_used:3,double_confirmed:false}));};
+  s=ok(await act('match-starter',{player_id:b}));
+  assert.equal(s.game.leg_starter_id,b);
+  await visit(45);
+  assert.equal((await act('match-starter',{player_id:a})).status,409);
+  s=ok(await act('visit-undo'));
+  assert.equal((await act('match-starter',{player_id:a})).status,409);
+  for (let i=0;i<29;i++) await visit(i%2?7:10);
+  assert.equal((await act('leg-bull',{winner_id:b})).status,409);
+  await visit(7);
+  const before=s;
+  s=ok(await act('leg-bull',{winner_id:b}));
+  assert.equal(s.game.winner_id,b);
+  assert.equal(s.leg_results[0].finish,'bull');
+  assert.equal(s.leg_results[0].checkout_visit_id,null);
+  assert.deepEqual(s.visits,before.visits);
+  assert.deepEqual(s.players.map(p=>p.darts),[45,45]);
+  assert.equal(s.players[1].legs,1);
+  assert.equal(s.visits.filter(v=>v.is_checkout).length,0);
+  assert.equal(s.frequent_scores[b][0],10);
+  assert.equal(s.frequent_scores[a][0],7);
+  s=ok(await act('visit-undo'));
+  assert.equal(s.game.status,'active');
+  assert.equal(s.visits.length,30);
+  s=ok(await act('leg-bull',{winner_id:a}));
+  assert.equal(s.game.winner_id,a);
+  s=ok(await act('game-rematch',{swap_sides:false,starter_method:'fixed',starter_player:1}));
+  assert.equal(s.game.leg_starter_id,a);
+  assert.equal(s.frequent_scores[b][0],10);
+  s=ok(await act('game-rematch',{swap_sides:true,starter_method:'fixed',starter_player:1}));
+  assert.equal(s.game.leg_starter_id,b);
+  console.log('PASS starter lock incl. undo, bull, unchanged darts, undo/re-award, rematches, profile ranks');
+} finally { f.close(); }

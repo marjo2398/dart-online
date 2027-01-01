@@ -6,7 +6,7 @@ const PUBLIC_WEB_COMMANDS = [
     'player-create','player-delete','profile-create','profile-save','profile-archive','profile-merge','equipment-save',
     'game-create','game-delete','game-finish','game-metadata','game-rematch','template-save','template-delete',
     'visit-create','remaining-create','dart-create','visit-undo','dart-correct','visit-correct','history-apply',
-    'starter-select','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen',
+    'match-starter','leg-bull','starter-select','game-pause','game-resume','game-adjudicate','result-confirm','result-reopen',
     'device-code-create','device-revoke','camera-select','observation-review','history-preview',
 ];
 

@@ -209,7 +209,7 @@ export const api = {
   historyApply(gameId: number, change: HistoryChange, previewToken: string, revision: number): Promise<GameSnapshot> {
     return mutate('history-apply', { game_id: gameId, ...change, preview_token: previewToken }, revision);
   },
-  matchOperation(action: 'game-pause' | 'game-resume' | 'game-adjudicate' | 'result-confirm' | 'result-reopen', gameId: number, revision: number, body: Record<string, unknown> = {}): Promise<GameSnapshot> {
+  matchOperation(action: 'match-starter' | 'leg-bull' | 'game-pause' | 'game-resume' | 'game-adjudicate' | 'result-confirm' | 'result-reopen', gameId: number, revision: number, body: Record<string, unknown> = {}): Promise<GameSnapshot> {
     return mutate(action, { game_id: gameId, ...body }, revision);
   },
   rematch(gameId: number, revision: number, swapSides: boolean, method: MatchConfig['starters']['method'], player: number): Promise<GameSnapshot> {

@@ -1086,7 +1086,7 @@ try {
         $games=sqlRows($database,'SELECT id,revision FROM games ORDER BY id DESC');
         sendData(['profiles'=>hash('sha256',canonicalJson($profiles)),'games'=>$games]);
     }
-    if ($action === 'sync-capabilities') { requireMethod('GET'); sendData(['rules_contract'=>LOCAL_RULES_CONTRACT,'formats'=>1,'operations'=>2,'schema'=>10,'version'=>DART_RELEASE,'pairing'=>['digits'=>4,'ttl_seconds'=>300,'recovery'=>1],'apk_url'=>'https://drive.google.com/file/d/15YQ3LxYAi_MSg8BYKynVefZGHhmG3KOs/view?usp=drivesdk']); }
+    if ($action === 'sync-capabilities') { requireMethod('GET'); sendData(['rules_contract'=>LOCAL_RULES_CONTRACT,'formats'=>1,'operations'=>2,'schema'=>10,'version'=>DART_RELEASE,'pairing'=>['digits'=>4,'ttl_seconds'=>300,'recovery'=>1],'apk_url'=>'https://drive.google.com/file/d/1AWHOJbFiJBpj925vcBq_wyp4At-1Mc5Y/view?usp=drivesdk']); }
     if ($action === 'dashboard') {
         requireMethod('GET');
         sendData(getDashboard($database, $actor['device']['game_id'] ?? null));
