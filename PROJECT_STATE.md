@@ -8,7 +8,9 @@ Dogrywkę można wybrać po 15 pełnych kolejkach obu zawodników w trybie doubl
 
 Telefon domyślnie wysyła zakończone mecze przy otwartej aplikacji. W trybie ręcznym synchronizację ligi uruchamia użytkownik. Tryb na bieżąco pozwala obserwować trwające spotkania. Profile mogą być udostępniane na publicznym WWW w obu trybach automatycznych. Zapis lokalny i ochrona konfliktów pozostają aktywne.
 
-Weryfikacja lokalna obejmuje 54 testy Androida z PHP i SQLite, kompilację release, podpis v2, wyrównanie ZIP i biblioteki ARM64. WWW przeszło kontrolę TypeScript, build Vite, testy public-access, operations, formats, training, apk-download i web-client. Do odbioru pozostaje próba fizycznego telefonu. Zgłoszenie błędu historii wymaga opisu przypadku. Ostatnie potwierdzenie produkcji przed publikacją kodu to 1.5.1. Wdrażaj komplet frontendu i API z zachowaniem konfiguracji i danych, bez resetu.
+Weryfikacja lokalna obejmuje 54 testy Androida z PHP i SQLite, kompilację release, podpis v2, wyrównanie ZIP i biblioteki ARM64. WWW przeszło kontrolę TypeScript, build Vite, testy public-access, operations, formats, training, apk-download i web-client. Do odbioru pozostaje próba fizycznego telefonu. Zgłoszenie błędu historii wymaga opisu przypadku.
+
+1 stycznia 2027 wdrożono [WWW i API 1.6.0](https://dartlens.host749284.xce.pl/) bez resetu. Zrobiono prywatną kopię plików 1.5.1. Paczka aktualizacji pominęła dane i lokalną konfigurację. Publiczny panel pokazał stan Online. HTML i siedem zasobów są identyczne z kompilacją. Odczyty sync-capabilities, sync-index, profiles i dashboard zwróciły HTTP 200 oraz ok=true. Potwierdzono schemat 10, wersję i adres APK. Plik pobrany z Dysku Google jest identyczny z podpisanym wydaniem. Test zapisu wykonano lokalnie z PHP i SQLite. Na produkcji sprawdzono odczyty.
 
 ---
 
